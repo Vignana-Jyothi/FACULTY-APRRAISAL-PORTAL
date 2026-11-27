@@ -678,7 +678,7 @@ const uniq = (xs: string[]) => [...new Set(xs.filter((x) => x))];
 // sending an error response.
 async function loadTitleGroups(
   req: Request, res: Response, rels: Array<{ rel: string; kind: string }>,
-): Promise<{ groups: TitleGroup[]; deptNames: Map<string, string>; dept: { code: string } | null; yearLabel: string } | null> {
+): Promise<{ groups: TitleGroup[]; deptNames: Map<string, string>; deptCodes: Map<string, string>; dept: { code: string } | null; yearLabel: string } | null> {
   const user = req.user!;
   const deptFilter = typeof req.query.dept === 'string' ? req.query.dept : undefined;
 
@@ -732,10 +732,11 @@ async function loadTitleGroups(
     .filter((g) => g.members.some((m) => m.user.departmentId === departmentId))
     .sort((a, b) => a.title.localeCompare(b.title));
 
-  const depts = await prisma.department.findMany({ select: { id: true, name: true } });
+  const depts = await prisma.department.findMany({ select: { id: true, name: true, code: true } });
   const deptNames = new Map(depts.map((d) => [d.id, d.name]));
+  const deptCodes = new Map(depts.map((d) => [d.id, d.code]));
   const dept = await prisma.department.findUnique({ where: { id: departmentId }, select: { code: true } });
-  return { groups, deptNames, dept, yearLabel: year.label };
+  return { groups, deptNames, deptCodes, dept, yearLabel: year.label };
 }
 
 // Shared per-title value for each column: the approved member's value, else the
@@ -762,6 +763,12 @@ function facultyCell(members: TitleMember[], label: (m: TitleMember) => string):
     parts.push(label(m));
   }
   return uniq(parts).join('; ');
+}
+
+// Faculty name, plus "(BRANCH)" when the title has several distinct faculty.
+function branchLabel(m: TitleMember, multi: boolean, deptCodes: Map<string, string>): string {
+  const code = deptCodes.get(m.user.departmentId) ?? '';
+  return multi && code ? `${m.user.name} (${code})` : `${m.user.name}`;
 }
 
 function sendResearchSheet(
@@ -823,10 +830,8 @@ export async function exportPublicationsExcel(req: Request, res: Response) {
     if (members.length === 0) continue;
     const type = uniq(members.map((m) => m.kind)).join(' / ');
     const c = pickColumns(members, build);
-    const faculty = facultyCell(members, (m) => {
-      const pos = hasText(m.row.authorPosition);
-      return pos ? `${m.user.name} (${pos})` : `${m.user.name}`;
-    });
+    const multi = new Set(members.map((m) => m.user.id)).size > 1;
+    const faculty = facultyCell(members, (m) => branchLabel(m, multi, loaded.deptCodes));
     rows.push([type, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16], c[17], faculty]);
   }
 
@@ -860,7 +865,8 @@ export async function exportPatentsExcel(req: Request, res: Response) {
   const rows = loaded.groups.map((g) => {
     const c = pickColumns(g.members, build);
     const depts = uniq(g.members.map((m) => loaded.deptNames.get(m.user.departmentId) ?? '')).join('; ');
-    const faculty = facultyCell(g.members, (m) => `${m.user.name}`);
+    const multi = new Set(g.members.map((m) => m.user.id)).size > 1;
+    const faculty = facultyCell(g.members, (m) => branchLabel(m, multi, loaded.deptCodes));
     return [...c, depts, faculty];
   });
 
@@ -892,9 +898,8 @@ export async function exportProjectsExcel(req: Request, res: Response) {
     const nameOf = (m: TitleMember) => loaded.deptNames.get(m.user.departmentId) ?? '';
     const piDepts = uniq(g.members.filter((m) => m.row.role === 'PI').map(nameOf));
     const collab = uniq(g.members.filter((m) => m.row.role === 'Co-PI').map(nameOf)).filter((d) => !piDepts.includes(d));
-    const faculty = facultyCell(g.members, (m) =>
-      m.row.role === 'PI' ? `${m.user.name} (Principal Investigator)`
-        : m.row.role === 'Co-PI' ? `${m.user.name} (Co-investigator)` : `${m.user.name}`);
+    const multi = new Set(g.members.map((m) => m.user.id)).size > 1;
+    const faculty = facultyCell(g.members, (m) => branchLabel(m, multi, loaded.deptCodes));
     return [...c, piDepts.join('; '), collab.join('; '), faculty];
   });
 
@@ -1353,15 +1358,11 @@ export async function exportAnalyticsDetailExcel(req: Request, res: Response) {
     }
     if (g.amountLakhs === undefined && params.type === 'projects') g.amountLakhs = 0;
     const byFaculty = new Map<string, string>();
+    const multiple = new Set(items.map((i) => i.faculty)).size > 1;
     for (const it of items) {
       if (byFaculty.has(it.faculty)) continue;
-      let cell = it.faculty;
-      if (params.type === 'publications' && it.authorPosition) cell = `${it.faculty} (${it.authorPosition})`;
-      else if (params.type === 'projects') {
-        if (it.role === 'PI') cell = `${it.faculty} (Principal Investigator)`;
-        else if (it.role === 'Co-PI') cell = `${it.faculty} (Co-investigator)`;
-      }
-      byFaculty.set(it.faculty, cell);
+      const dept = String(it.department ?? '').trim();
+      byFaculty.set(it.faculty, multiple && dept ? `${it.faculty} (${dept})` : `${it.faculty}`);
     }
     g.facultyCell = Array.from(byFaculty.values()).join('; ');
     if (params.type === 'patents') g.departments = distinct(items.map((i) => i.department)).join('; ');
