@@ -29,6 +29,7 @@ export default function DeptReportsPage() {
   const [quarter, setQuarter] = useState('Q1');
   const [exportingQuarter, setExportingQuarter] = useState(false);
   const [exportingIqac, setExportingIqac] = useState(false);
+  const [exportingResearch, setExportingResearch] = useState<string | null>(null);
 
   useEffect(() => {
     userApi.listAcademicYears().then(setYears).catch(() => {});
@@ -162,6 +163,26 @@ export default function DeptReportsPage() {
     }
   };
 
+  // Publications / patents / projects sheets — one row per unique title.
+  const exportResearch = async (kind: 'publications' | 'patents' | 'projects') => {
+    if (seesAllDepts && !deptFilter) { toast.error('Pick a department first'); return; }
+    setExportingResearch(kind);
+    try {
+      const academicYearId = years.find((y) => y.label === yearFilter)?.id;
+      const blob = await reportApi[`${kind}Excel`]({ dept: deptParam, academicYearId });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${kind}-${deptCode ? `${deptCode}-` : ''}${yearFilter || 'current'}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Export failed');
+    } finally {
+      setExportingResearch(null);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -237,6 +258,30 @@ export default function DeptReportsPage() {
               title="Quarterly summary (Emp ID, Name, Targets Achieved, HoD Review) for the selected quarter, as Excel"
             >
               <Download size={14} /> {exportingIqac ? 'Exporting...' : 'Quarterly Summary (Excel)'}
+            </button>
+            <button
+              onClick={() => exportResearch('publications')}
+              disabled={exportingResearch !== null}
+              className="flex items-center gap-2 border border-primary-600 text-primary-700 px-3 py-2 rounded text-sm font-medium hover:bg-primary-50 disabled:opacity-50"
+              title="One row per unique publication title, with all VNRVJIET faculty collapsed into one cell"
+            >
+              <Download size={14} /> {exportingResearch === 'publications' ? 'Exporting...' : 'Publications (Excel)'}
+            </button>
+            <button
+              onClick={() => exportResearch('patents')}
+              disabled={exportingResearch !== null}
+              className="flex items-center gap-2 border border-primary-600 text-primary-700 px-3 py-2 rounded text-sm font-medium hover:bg-primary-50 disabled:opacity-50"
+              title="One row per unique patent title, with all VNRVJIET faculty collapsed into one cell"
+            >
+              <Download size={14} /> {exportingResearch === 'patents' ? 'Exporting...' : 'Patents (Excel)'}
+            </button>
+            <button
+              onClick={() => exportResearch('projects')}
+              disabled={exportingResearch !== null}
+              className="flex items-center gap-2 border border-primary-600 text-primary-700 px-3 py-2 rounded text-sm font-medium hover:bg-primary-50 disabled:opacity-50"
+              title="One row per unique project title, with all VNRVJIET faculty collapsed into one cell"
+            >
+              <Download size={14} /> {exportingResearch === 'projects' ? 'Exporting...' : 'Projects (Excel)'}
             </button>
       </div>
 

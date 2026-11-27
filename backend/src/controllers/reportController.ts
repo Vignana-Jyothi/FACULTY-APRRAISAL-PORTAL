@@ -654,119 +654,256 @@ export async function exportIqacQuarterlyExcel(req: Request, res: Response) {
   return res.send(buf);
 }
 
-// GET /reports/publications-excel — every publication a department filed, one row
-// per publication, across all 2.1 types (journals, conferences, conference book
-// chapters, book chapters, books). Columns union all the IQAC publication-report
-// fields; a type leaves blank the columns it does not carry. HoD = own dept;
-// dean/principal pick a dept. Not period-scoped — a publication belongs to the
-// appraisal year, not a quarter.
-export async function exportPublicationsExcel(req: Request, res: Response) {
+// ── Research Excel exports (publications / patents / projects) ──────────────
+// One row per UNIQUE TITLE, not per faculty: every VNRVJIET faculty who filed the
+// same title collapses into one row (one wide "VNRVJIET Faculty" cell). Submissions
+// are read institute-wide, so co-authors from other departments are folded in; a
+// title is listed when at least one member belongs to the selected department.
+// HoD = own dept; dean/principal must pick one. Not period-scoped.
+interface TitleMember { user: any; row: any; status: string; kind: string }
+interface TitleGroup { title: string; members: TitleMember[] }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const fmtDate = (d: any) => (d ? new Date(d).toLocaleDateString('en-GB') : '');
+const monthOf = (d: any) => (d ? MONTHS[new Date(d).getMonth()] : '');
+const hasText = (v: any) => String(v ?? '').trim();
+const normTitle = (t: any) => String(t ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const PATENT_STATUS_LABEL: Record<string, string> = { FILED: 'Filed', PUBLISHED: 'Published', GRANTED: 'Granted' };
+const PROJECT_STATUS_LABEL: Record<string, string> = { APPLIED: 'Applied', ONGOING: 'Ongoing', COMPLETED: 'Completed' };
+
+const uniq = (xs: string[]) => [...new Set(xs.filter((x) => x))];
+
+// Resolves dept + year, loads institute-wide submissions, picks one per faculty and
+// groups the rows of the given relations by normalized title. Returns null after
+// sending an error response.
+async function loadTitleGroups(
+  req: Request, res: Response, rels: Array<{ rel: string; kind: string }>,
+): Promise<{ groups: TitleGroup[]; deptNames: Map<string, string>; dept: { code: string } | null; yearLabel: string } | null> {
   const user = req.user!;
-  const seesAllDepts = hasAnyRole(user, CONFIG);
   const deptFilter = typeof req.query.dept === 'string' ? req.query.dept : undefined;
 
   let departmentId: string | undefined;
-  if (seesAllDepts) {
-    if (!deptFilter) return res.status(400).json({ error: 'Select a department to export' });
+  if (hasAnyRole(user, CONFIG)) {
+    if (!deptFilter) { res.status(400).json({ error: 'Select a department to export' }); return null; }
     departmentId = deptFilter;
   } else {
     const own = deptIdsFor(user, [RoleType.HOD]);
-    if (own.length === 0) return res.status(403).json({ error: 'No department to export' });
+    if (own.length === 0) { res.status(403).json({ error: 'No department to export' }); return null; }
     departmentId = own[0];
   }
 
   const year = typeof req.query.academicYearId === 'string'
     ? await prisma.academicYear.findUnique({ where: { id: req.query.academicYearId } })
     : await prisma.academicYear.findFirst({ where: { submissionOpen: true }, orderBy: { startDate: 'desc' } });
-  if (!year) return res.status(404).json({ error: 'Academic year not found' });
+  if (!year) { res.status(404).json({ error: 'Academic year not found' }); return null; }
 
-  const submissions = await prisma.appraisalSubmission.findMany({
-    where: { academicYearId: year.id, user: { departmentId } },
-    include: {
-      user: { select: { id: true, name: true, employeeCode: true, designation: true, dateOfJoining: true } },
-      cat2Journals: true,
-      cat2Conferences: true,
-      cat2ConfBookChapters: true,
-      cat2BookChapters: true,
-      cat2Books: true,
-    },
+  const include: any = {
+    user: { select: { id: true, name: true, employeeCode: true, designation: true, departmentId: true } },
+  };
+  for (const r of rels) include[r.rel] = true;
+  const submissions: any[] = await prisma.appraisalSubmission.findMany({
+    where: { academicYearId: year.id },
+    include,
     orderBy: { submissionNumber: 'desc' },
   });
 
   // One submission per faculty — prefer the approved one, else the newest.
-  const picked = new Map<string, (typeof submissions)[number]>();
+  const picked = new Map<string, any>();
   for (const s of submissions) {
     const cur = picked.get(s.userId);
     if (!cur) picked.set(s.userId, s);
     else if (cur.status !== SubmissionStatus.APPROVED && s.status === SubmissionStatus.APPROVED) picked.set(s.userId, s);
   }
 
-  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const fmtDate = (d: any) => (d ? new Date(d).toLocaleDateString('en-GB') : '');
-  const monthOf = (d: any) => (d ? MONTHS[new Date(d).getMonth()] : '');
+  const byTitle = new Map<string, TitleGroup>();
+  for (const s of picked.values()) {
+    for (const r of rels) {
+      for (const row of s[r.rel] ?? []) {
+        const key = normTitle(row.title);
+        if (!key) continue;
+        let g = byTitle.get(key);
+        if (!g) { g = { title: hasText(row.title), members: [] }; byTitle.set(key, g); }
+        g.members.push({ user: s.user, row, status: s.status, kind: r.kind });
+      }
+    }
+  }
+
+  const groups = [...byTitle.values()]
+    .filter((g) => g.members.some((m) => m.user.departmentId === departmentId))
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  const depts = await prisma.department.findMany({ select: { id: true, name: true } });
+  const deptNames = new Map(depts.map((d) => [d.id, d.name]));
+  const dept = await prisma.department.findUnique({ where: { id: departmentId }, select: { code: true } });
+  return { groups, deptNames, dept, yearLabel: year.label };
+}
+
+// Shared per-title value for each column: the approved member's value, else the
+// first member with a non-empty one. `build` gives one member's full column list.
+function pickColumns(members: TitleMember[], build: (m: TitleMember) => any[]): any[] {
+  const ordered = [...members.filter((m) => m.status === SubmissionStatus.APPROVED), ...members.filter((m) => m.status !== SubmissionStatus.APPROVED)];
+  const built = ordered.map(build);
+  const width = built[0]?.length ?? 0;
+  const out: any[] = [];
+  for (let i = 0; i < width; i++) {
+    const hit = built.find((b) => b[i] !== '' && b[i] != null && b[i] !== 0);
+    out.push(hit ? hit[i] : '');
+  }
+  return out;
+}
+
+// Distinct faculty (one per account), "; "-joined, each labelled by `label`.
+function facultyCell(members: TitleMember[], label: (m: TitleMember) => string): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const m of members) {
+    if (seen.has(m.user.id)) continue;
+    seen.add(m.user.id);
+    parts.push(label(m));
+  }
+  return uniq(parts).join('; ');
+}
+
+function sendResearchSheet(
+  res: Response, headers: string[], rows: any[][], cols: number[],
+  sheetSuffix: string, filePrefix: string, deptCode: string | undefined, yearLabel: string,
+) {
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  ws['!cols'] = cols.map((wch) => ({ wch }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `${deptCode ?? 'Dept'}-${sheetSuffix}`.slice(0, 28));
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const fname = `${filePrefix}-${deptCode ?? 'dept'}-${yearLabel}.xlsx`.replace(/\s+/g, '_');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=${fname}`);
+  return res.send(buf);
+}
+
+// GET /reports/publications-excel — one row per unique publication title across all
+// 2.1 types (journals, conferences, conference book chapters, book chapters, books).
+// A type leaves blank the columns it does not carry.
+export async function exportPublicationsExcel(req: Request, res: Response) {
+  const loaded = await loadTitleGroups(req, res, [
+    { rel: 'cat2Journals', kind: 'Journal' },
+    { rel: 'cat2Conferences', kind: 'Conference' },
+    { rel: 'cat2ConfBookChapters', kind: 'Conf. Book Chapter' },
+    { rel: 'cat2BookChapters', kind: 'Book Chapter' },
+    { rel: 'cat2Books', kind: 'Book' },
+  ]);
+  if (!loaded) return;
+
   const INDEX_LABEL: Record<string, string> = { SCOPUS: 'Scopus', WOS: 'Web of Science', ESCI: 'ESCI', ICI: 'ICI', NONE: '' };
   const idxLabel = (v: any) => INDEX_LABEL[v as string] ?? '';
   const scopeLabel = (v: any) => (v === 'NATIONAL' ? 'National' : v === 'INTERNATIONAL' ? 'International' : '');
   const ugcLabel = (v: any) => (v === true ? 'Yes' : v === false ? 'No' : '');
-  const has = (v: any) => String(v ?? '').trim();
 
-  // Sort faculty: by cadre seniority, then experience, then name (as IQAC).
-  const people = [...picked.values()].sort((a, b) => byCadreThenExp((a as any).user, (b as any).user));
+  // Columns after the type: circulation, authors, quartile, title, venue, volume,
+  // issue, pages, date, month, issn/isbn, impact factor, indexed, publisher, doi,
+  // paper link, venue link, ugc.
+  const build = (m: TitleMember): any[] => {
+    const r = m.row;
+    switch (m.kind) {
+      case 'Journal':
+        return [scopeLabel(r.scope), r.authors ?? '', r.quartile ?? '', r.title ?? '', r.journalName ?? '', r.volume ?? '', r.issueNo ?? '', r.pageNos ?? '', fmtDate(r.dateOfPub), monthOf(r.dateOfPub), r.issn ?? '', r.impactFactor ?? '', idxLabel(r.indexed), r.publisher ?? '', r.doi ?? '', r.paperLink ?? '', r.venueLink ?? '', ugcLabel(r.ugcCareListed)];
+      case 'Conference':
+        return [scopeLabel(r.scope), r.authors ?? '', r.quartile ?? '', r.title ?? '', r.conferenceName ?? '', r.volume ?? '', r.issueNo ?? '', r.pageNos ?? '', fmtDate(r.dateOfPub), monthOf(r.dateOfPub), r.issn ?? '', r.impactFactor ?? '', idxLabel(r.indexed), r.publisher ?? '', r.doi ?? '', r.paperLink ?? '', r.venueLink ?? '', ugcLabel(r.ugcCareListed)];
+      case 'Conf. Book Chapter':
+        return ['', r.authors ?? '', r.quartile ?? '', r.title ?? '', r.conferenceName ?? '', r.volume ?? '', r.issueNo ?? '', r.pageNos ?? '', fmtDate(r.dateOfPub), monthOf(r.dateOfPub), r.issn ?? '', r.impactFactor ?? '', idxLabel(r.indexed), '', r.doi ?? '', '', '', ''];
+      case 'Book Chapter':
+        return [scopeLabel(r.scope), r.authors ?? '', '', r.title ?? '', '', '', '', '', '', '', r.isbn ?? '', '', '', r.publisher ?? '', '', '', '', ''];
+      default: // Book
+        return [scopeLabel(r.scope), r.authors ?? '', '', r.title ?? '', '', '', '', '', '', '', r.isbn ?? '', '', '', r.publisher ?? '', '', '', '', ''];
+    }
+  };
 
   const rows: any[][] = [];
-  for (const s of people) {
-    const u = (s as any).user;
-    const name = u.name ?? '';
-    const desig = u.designation ?? '';
-    // Column order (per IQAC request 2026-10-30): Faculty, Designation, Type,
-    // Circulation, Authors, Author Position, Quartile, Title, Venue, Volume,
-    // Issue No, Page Nos, Date, Month, ISSN/ISBN, Impact Factor, Indexed, Publisher,
-    // DOI, Paper Link, Venue Link, UGC Care. A type blanks what it does not carry.
-    const push = (type: string, c: any[]) => rows.push([name, desig, type, ...c]);
-
-    for (const j of (s as any).cat2Journals ?? []) {
-      if (!has(j.title) && !has(j.journalName)) continue;
-      push('Journal', [scopeLabel(j.scope), j.authors ?? '', j.authorPosition ?? '', j.quartile ?? '', j.title ?? '', j.journalName ?? '', j.volume ?? '', j.issueNo ?? '', j.pageNos ?? '', fmtDate(j.dateOfPub), monthOf(j.dateOfPub), j.issn ?? '', j.impactFactor ?? '', idxLabel(j.indexed), j.publisher ?? '', j.doi ?? '', j.paperLink ?? '', j.venueLink ?? '', ugcLabel(j.ugcCareListed)]);
-    }
-    for (const c of (s as any).cat2Conferences ?? []) {
-      if (!has(c.title) && !has(c.conferenceName)) continue;
-      push('Conference', [scopeLabel(c.scope), c.authors ?? '', c.authorPosition ?? '', c.quartile ?? '', c.title ?? '', c.conferenceName ?? '', c.volume ?? '', c.issueNo ?? '', c.pageNos ?? '', fmtDate(c.dateOfPub), monthOf(c.dateOfPub), c.issn ?? '', c.impactFactor ?? '', idxLabel(c.indexed), c.publisher ?? '', c.doi ?? '', c.paperLink ?? '', c.venueLink ?? '', ugcLabel(c.ugcCareListed)]);
-    }
-    for (const c of (s as any).cat2ConfBookChapters ?? []) {
-      if (!has(c.title) && !has(c.conferenceName)) continue;
-      push('Conf. Book Chapter', ['', c.authors ?? '', c.authorPosition ?? '', c.quartile ?? '', c.title ?? '', c.conferenceName ?? '', c.volume ?? '', c.issueNo ?? '', c.pageNos ?? '', fmtDate(c.dateOfPub), monthOf(c.dateOfPub), c.issn ?? '', c.impactFactor ?? '', idxLabel(c.indexed), '', c.doi ?? '', '', '', '']);
-    }
-    for (const b of (s as any).cat2BookChapters ?? []) {
-      if (!has(b.title)) continue;
-      push('Book Chapter', [scopeLabel(b.scope), b.authors ?? '', b.authorPosition ?? '', '', b.title ?? '', '', '', '', '', '', '', b.isbn ?? '', '', '', b.publisher ?? '', '', '', '', '']);
-    }
-    for (const b of (s as any).cat2Books ?? []) {
-      if (!has(b.title)) continue;
-      push('Book', [scopeLabel(b.scope), b.authors ?? '', '', '', b.title ?? '', '', '', '', '', '', '', b.isbn ?? '', '', '', b.publisher ?? '', '', '', '', '']);
-    }
+  for (const g of loaded.groups) {
+    // Same guard as before: a row needs a title or a venue (title is always set here).
+    const members = g.members.filter((m) => hasText(m.row.title) || hasText(m.row.journalName) || hasText(m.row.conferenceName));
+    if (members.length === 0) continue;
+    const type = uniq(members.map((m) => m.kind)).join(' / ');
+    const c = pickColumns(members, build);
+    const faculty = facultyCell(members, (m) => {
+      const pos = hasText(m.row.authorPosition);
+      return pos ? `${m.user.name} (${pos})` : `${m.user.name}`;
+    });
+    rows.push([type, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16], c[17], faculty]);
   }
 
   const headers = [
-    'Faculty Name', 'Designation', 'Publication Type', 'Level of Circulation',
-    'Authors (as appeared in the paper)', 'Author Position', 'Quartile', 'Title of the Article',
+    'Publication Type', 'Level of Circulation', 'Authors (as appeared)', 'Quartile', 'Title of the Article',
     'Name of the Journal / Conference', 'Volume', 'Issue No', 'Page Nos', 'Date of Publication',
     'Month of Publication', 'ISSN No. / ISBN No.', 'Impact Factor', 'Indexed In', 'Name of the Publisher',
-    'DOI Link', 'Link of the Paper', 'Link of the Journal / Conference', 'UGC Care Listed',
+    'DOI Link', 'Link of the Paper', 'Link of the Journal / Conference', 'UGC Care Listed', 'VNRVJIET Faculty',
   ];
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  ws['!cols'] = [
-    { wch: 24 }, { wch: 20 }, { wch: 16 }, { wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 9 }, { wch: 40 },
-    { wch: 30 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 15 }, { wch: 15 }, { wch: 18 }, { wch: 11 },
-    { wch: 16 }, { wch: 22 }, { wch: 24 }, { wch: 28 }, { wch: 28 }, { wch: 13 },
+  const cols = [16, 16, 30, 9, 40, 30, 8, 8, 10, 15, 15, 18, 11, 16, 22, 24, 28, 28, 13, 55];
+  return sendResearchSheet(res, headers, rows, cols, 'Publications', 'publications', loaded.dept?.code, loaded.yearLabel);
+}
+
+// GET /reports/patents-excel — one row per unique patent title.
+export async function exportPatentsExcel(req: Request, res: Response) {
+  const loaded = await loadTitleGroups(req, res, [{ rel: 'cat2Patents', kind: 'Patent' }]);
+  if (!loaded) return;
+
+  const build = (m: TitleMember): any[] => {
+    const r = m.row;
+    return [
+      r.title ?? '',
+      r.iprType === 'Other' ? (r.iprTypeOther ?? '') : (r.iprType ?? ''),
+      r.patentType ?? '', r.country ?? '', r.inventors ?? '', r.appNumber ?? '',
+      PATENT_STATUS_LABEL[r.status as string] ?? r.status ?? '',
+      r.applicantIsInstitute ? 'Yes' : 'No',
+      fmtDate(r.dateOfFiling), fmtDate(r.dateOfPub), fmtDate(r.dateOfGrant), r.validDuration ?? '',
+    ];
+  };
+
+  const rows = loaded.groups.map((g) => {
+    const c = pickColumns(g.members, build);
+    const depts = uniq(g.members.map((m) => loaded.deptNames.get(m.user.departmentId) ?? '')).join('; ');
+    const faculty = facultyCell(g.members, (m) => `${m.user.name}`);
+    return [...c, depts, faculty];
+  });
+
+  const headers = [
+    'Title', 'IPR Type', 'Patent Type', 'Country', 'Inventors (as filed)', 'Application No', 'Status',
+    'Applicant = Institute?', 'Date of Filing', 'Date of Publication', 'Date of Grant', 'Valid Duration',
+    'Department(s)', 'VNRVJIET Faculty',
   ];
-  const wb = XLSX.utils.book_new();
-  const dept = await prisma.department.findUnique({ where: { id: departmentId }, select: { code: true } });
-  XLSX.utils.book_append_sheet(wb, ws, `${dept?.code ?? 'Dept'}-Publications`.slice(0, 28));
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-  const fname = `publications-${dept?.code ?? 'dept'}-${year.label}.xlsx`.replace(/\s+/g, '_');
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename=${fname}`);
-  return res.send(buf);
+  const cols = [40, 14, 16, 14, 30, 16, 12, 12, 14, 14, 14, 14, 30, 55];
+  return sendResearchSheet(res, headers, rows, cols, 'Patents', 'patents', loaded.dept?.code, loaded.yearLabel);
+}
+
+// GET /reports/projects-excel — one row per unique project title.
+export async function exportProjectsExcel(req: Request, res: Response) {
+  const loaded = await loadTitleGroups(req, res, [{ rel: 'cat2Projects', kind: 'Project' }]);
+  if (!loaded) return;
+
+  const build = (m: TitleMember): any[] => {
+    const r = m.row;
+    return [
+      r.title ?? '', r.fundingAgency ?? '', r.amountLakhs ?? '',
+      PROJECT_STATUS_LABEL[r.status as string] ?? r.status ?? '',
+      r.durationPeriod ?? '', fmtDate(r.dateOfApplication), fmtDate(r.dateOfGrant), r.investigators ?? '',
+    ];
+  };
+
+  const rows = loaded.groups.map((g) => {
+    const c = pickColumns(g.members, build);
+    const nameOf = (m: TitleMember) => loaded.deptNames.get(m.user.departmentId) ?? '';
+    const piDepts = uniq(g.members.filter((m) => m.row.role === 'PI').map(nameOf));
+    const collab = uniq(g.members.filter((m) => m.row.role === 'Co-PI').map(nameOf)).filter((d) => !piDepts.includes(d));
+    const faculty = facultyCell(g.members, (m) =>
+      m.row.role === 'PI' ? `${m.user.name} (Principal Investigator)`
+        : m.row.role === 'Co-PI' ? `${m.user.name} (Co-investigator)` : `${m.user.name}`);
+    return [...c, piDepts.join('; '), collab.join('; '), faculty];
+  });
+
+  const headers = [
+    'Title', 'Funding Agency', 'Amount (Lakhs)', 'Status', 'Duration', 'Date of Application', 'Date of Grant',
+    'Investigators (as filed)', 'PI Department', 'Collaborative Departments', 'VNRVJIET Faculty',
+  ];
+  const cols = [40, 24, 14, 12, 14, 16, 14, 30, 30, 30, 55];
+  return sendResearchSheet(res, headers, rows, cols, 'Projects', 'projects', loaded.dept?.code, loaded.yearLabel);
 }
 
 // GET /reports/analytics?academicYearId=&dept= — aggregated research output for the
@@ -1167,37 +1304,80 @@ export async function exportAnalyticsDetailExcel(req: Request, res: Response) {
   // layout); patents and projects carry their full field set. All date-filtered.
   const COLS: Record<DetailType, { header: string; key: string }[]> = {
     publications: [
-      { header: 'Faculty Name', key: 'faculty' }, { header: 'Designation', key: 'designation' }, { header: 'Publication Type', key: 'type' },
+      { header: 'Publication Type', key: 'type' },
       { header: 'Level of Circulation', key: 'circulation' }, { header: 'Authors (as appeared in the paper)', key: 'authors' },
-      { header: 'Author Position', key: 'authorPosition' }, { header: 'Quartile', key: 'quartile' }, { header: 'Title of the Article', key: 'title' },
+      { header: 'Quartile', key: 'quartile' }, { header: 'Title of the Article', key: 'title' },
       { header: 'Name of the Journal / Conference', key: 'venue' }, { header: 'Volume', key: 'volume' }, { header: 'Issue No', key: 'issueNo' },
       { header: 'Page Nos', key: 'pageNos' }, { header: 'Date of Publication', key: 'date' }, { header: 'Month of Publication', key: 'month' },
       { header: 'ISSN No. / ISBN No.', key: 'issn' }, { header: 'Impact Factor', key: 'impactFactor' }, { header: 'Indexed In', key: 'indexed' },
       { header: 'Name of the Publisher', key: 'publisher' }, { header: 'DOI Link', key: 'doi' }, { header: 'Link of the Paper', key: 'paperLink' },
       { header: 'Link of the Journal / Conference', key: 'venueLink' }, { header: 'UGC Care Listed', key: 'ugcCareListed' },
+      { header: 'VNRVJIET Faculty', key: 'facultyCell' },
     ],
     patents: [
-      { header: 'Faculty Name', key: 'faculty' }, { header: 'Designation', key: 'designation' }, { header: 'Department', key: 'department' },
       { header: 'Title', key: 'title' }, { header: 'IPR Type', key: 'iprType' }, { header: 'Patent Type', key: 'patentType' },
       { header: 'Status', key: 'status' }, { header: 'Country', key: 'country' }, { header: 'Inventors', key: 'inventors' },
       { header: 'Application No', key: 'appNumber' }, { header: 'Institute as Applicant', key: 'applicantIsInstitute' },
       { header: 'Date of Filing', key: 'dateOfFiling' }, { header: 'Date of Publication', key: 'dateOfPub' }, { header: 'Date of Grant', key: 'dateOfGrant' },
+      { header: 'Department(s)', key: 'departments' }, { header: 'VNRVJIET Faculty', key: 'facultyCell' },
     ],
     projects: [
-      { header: 'Faculty Name', key: 'faculty' }, { header: 'Designation', key: 'designation' }, { header: 'Department', key: 'department' },
       { header: 'Title', key: 'title' },
       { header: 'Investigators', key: 'investigators' },
-      { header: 'Dept. of PI', key: 'piDepartments' },
-      { header: 'Collaborative Depts.', key: 'collaborativeDepartments' },
+      { header: 'PI Department', key: 'piDepartment' },
+      { header: 'Collaborative Departments', key: 'collaborativeDepartments' },
       { header: 'Funding Agency', key: 'fundingAgency' }, { header: 'Amount (Lakhs)', key: 'amountLakhs' },
-      { header: 'Role', key: 'role' }, { header: 'Status', key: 'status' }, { header: 'Duration', key: 'durationPeriod' },
+      { header: 'Status', key: 'status' }, { header: 'Duration', key: 'durationPeriod' },
       { header: 'Date of Application', key: 'dateOfApplication' }, { header: 'Date of Grant / Sanction', key: 'dateOfGrant' },
+      { header: 'VNRVJIET Faculty', key: 'facultyCell' },
     ],
   };
   const cols = COLS[params.type];
-  const rows = [cols.map((c) => c.header), ...d.items.map((it: any) => cols.map((c) => it[c.key] ?? ''))];
+
+  // Collapse per-submission items into one group per unique title (first-seen order).
+  const empty = (v: any) => v === undefined || v === null || v === '';
+  const distinct = (a: string[]) => Array.from(new Set(a.filter((x) => x)));
+  const groups = new Map<string, any[]>();
+  for (const it of d.items as any[]) {
+    const k = String(it.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const g = groups.get(k);
+    if (g) g.push(it); else groups.set(k, [it]);
+  }
+  const collapsed = Array.from(groups.values()).map((items) => {
+    const g: any = {};
+    for (const it of items) {
+      for (const key of Object.keys(it)) {
+        if (key === 'amountLakhs') { if (!g[key]) g[key] = it[key] || 0; }
+        else if (empty(g[key]) && !empty(it[key])) g[key] = it[key];
+      }
+    }
+    if (g.amountLakhs === undefined && params.type === 'projects') g.amountLakhs = 0;
+    const byFaculty = new Map<string, string>();
+    for (const it of items) {
+      if (byFaculty.has(it.faculty)) continue;
+      let cell = it.faculty;
+      if (params.type === 'publications' && it.authorPosition) cell = `${it.faculty} (${it.authorPosition})`;
+      else if (params.type === 'projects') {
+        if (it.role === 'PI') cell = `${it.faculty} (Principal Investigator)`;
+        else if (it.role === 'Co-PI') cell = `${it.faculty} (Co-investigator)`;
+      }
+      byFaculty.set(it.faculty, cell);
+    }
+    g.facultyCell = Array.from(byFaculty.values()).join('; ');
+    if (params.type === 'patents') g.departments = distinct(items.map((i) => i.department)).join('; ');
+    if (params.type === 'projects') {
+      const pi = distinct(items.filter((i) => i.role === 'PI').map((i) => i.department));
+      g.piDepartment = pi.join('; ');
+      g.collaborativeDepartments = distinct(items.filter((i) => i.role === 'Co-PI').map((i) => i.department)).filter((x) => !pi.includes(x)).join('; ');
+    }
+    return g;
+  });
+  const rows = [cols.map((c) => c.header), ...collapsed.map((g) => cols.map((c) => g[c.key] ?? ''))];
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = cols.map((c) => ({ wch: c.key === 'title' ? 40 : c.key === 'venue' || c.key === 'fundingAgency' ? 26 : 16 }));
+  ws['!cols'] = cols.map((c) => ({
+    wch: c.key === 'title' ? 40 : c.key === 'facultyCell' ? 55
+      : c.key === 'departments' || c.key === 'piDepartment' || c.key === 'collaborativeDepartments' ? 30 : 16,
+  }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, params.type.slice(0, 28));
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });

@@ -48,6 +48,9 @@ export default function ReportsNavMenu({ onNavigate }: { onNavigate?: () => void
     { key: 'consolidated', label: 'Consolidated (Excel)', go: () => run('consolidated', async () => ({ blob: await reportApi.appraisalExcel(), name: 'consolidated.xlsx' })) },
     { key: 'quarterly-pdf', label: `Quarterly Summary (PDF) — ${quarter}`, go: () => run('quarterly-pdf', async () => ({ blob: await reportApi.quarterlySummaryPdf({ period: quarter }), name: `quarterly-${quarter}.pdf` })) },
     { key: 'iqac', label: `Quarterly Summary (Excel) — ${quarter}`, go: () => run('iqac', async () => ({ blob: await reportApi.iqacExcel({ period: quarter }), name: `quarterly-summary-${quarter}.xlsx` })) },
+    { key: 'publications', label: 'Publications (Excel)', go: () => run('publications', async () => ({ blob: await reportApi.publicationsExcel(), name: 'publications.xlsx' })) },
+    { key: 'patents', label: 'Patents (Excel)', go: () => run('patents', async () => ({ blob: await reportApi.patentsExcel(), name: 'patents.xlsx' })) },
+    { key: 'projects', label: 'Projects (Excel)', go: () => run('projects', async () => ({ blob: await reportApi.projectsExcel(), name: 'projects.xlsx' })) },
   ];
 
   return (

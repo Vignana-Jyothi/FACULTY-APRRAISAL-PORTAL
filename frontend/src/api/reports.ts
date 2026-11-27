@@ -24,6 +24,11 @@ export const reportApi = {
   // Publications sheet: one row per publication, every IQAC field (all 2.1 types).
   publicationsExcel: (params?: { dept?: string; academicYearId?: string }): Promise<Blob> =>
     api.get('/reports/publications-excel', { params, responseType: 'blob' }).then((r) => r.data),
+  // Patents / projects sheets: one row per unique title, collapsed faculty column.
+  patentsExcel: (params?: { dept?: string; academicYearId?: string }): Promise<Blob> =>
+    api.get('/reports/patents-excel', { params, responseType: 'blob' }).then((r) => r.data),
+  projectsExcel: (params?: { dept?: string; academicYearId?: string }): Promise<Blob> =>
+    api.get('/reports/projects-excel', { params, responseType: 'blob' }).then((r) => r.data),
   // Analytics dashboard aggregates (HoD = own dept, dean/principal = campus).
   analytics: (params?: { academicYearId?: string; dept?: string }): Promise<AnalyticsData> =>
     api.get('/reports/analytics', { params }).then((r) => r.data),

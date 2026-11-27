@@ -263,6 +263,8 @@ router.get('/reports/quarterly-summary', authenticate, roleGuard(DEPT_CONTENT_RE
 router.get('/reports/iqac-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportIqacQuarterlyExcel);
 // Publications (Excel): one row per publication across all 2.1 types, every IQAC field.
 router.get('/reports/publications-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPublicationsExcel);
+router.get('/reports/patents-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPatentsExcel);
+router.get('/reports/projects-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportProjectsExcel);
 // Analytics dashboard: aggregated research output (HoD = own dept, dean/principal = campus).
 router.get('/reports/analytics', authenticate, roleGuard(DEPT_CONTENT_READ), report.getAnalytics);
 // Analytics as a workbook (summary + by department / faculty / indexing / type).
