@@ -17,6 +17,11 @@ const STATUS_STYLE: Record<ProofRow['status'], string> = {
   PENDING: 'bg-surface-muted text-ink-muted border-surface-border',
 };
 
+// Pending-first stacking: unresolved proofs float up. PENDING needs a decision,
+// REJECTED is awaiting re-upload, VERIFIED is done. Sections are then ordered by
+// their most-urgent proof, so sections still needing attention come first.
+const PROOF_RANK: Record<ProofRow['status'], number> = { PENDING: 0, REJECTED: 1, VERIFIED: 2 };
+
 // Open a proof: external links (Google Drive etc.) directly; internal uploaded
 // files via the authenticated route.
 async function openProof(url: string) {
@@ -58,6 +63,7 @@ export default function ProofVerificationPanel({
 }) {
   const [data, setData] = useState<ProofListResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | ProofRow['status']>('all');
   const { hasRole } = useAuthStore();
   // Proof verification belongs to the department review layer — HoD or incharge
   // (REVIEWER). The maintenance admin no longer touches appraisal content.
@@ -98,7 +104,25 @@ export default function ProofVerificationPanel({
   if (!data) return null;
 
   const { proofs, summary, submission } = data;
-  const sections = Array.from(new Set(proofs.map((p) => p.section)));
+  const counts = {
+    PENDING: proofs.filter((p) => p.status === 'PENDING').length,
+    REJECTED: proofs.filter((p) => p.status === 'REJECTED').length,
+    VERIFIED: proofs.filter((p) => p.status === 'VERIFIED').length,
+  };
+  const visible = proofs.filter((p) => statusFilter === 'all' || p.status === statusFilter);
+  // Order sections by their most-urgent visible proof (first-appearance stable
+  // for ties), so sections still needing attention sit at the top.
+  const sectionRank = new Map<string, number>();
+  const sectionOrder: string[] = [];
+  for (const p of visible) {
+    if (!sectionRank.has(p.section)) {
+      sectionRank.set(p.section, PROOF_RANK[p.status]);
+      sectionOrder.push(p.section);
+    } else {
+      sectionRank.set(p.section, Math.min(sectionRank.get(p.section)!, PROOF_RANK[p.status]));
+    }
+  }
+  const sections = sectionOrder.slice().sort((a, b) => sectionRank.get(a)! - sectionRank.get(b)!);
   // Same window the server enforces (PROOF_CHECK_STATUSES): from the draft to
   // the decision. On a draft a reject only asks the faculty to replace it.
   const inReview = PROOF_CHECK_STATUSES.includes(submission.status);
@@ -148,13 +172,40 @@ export default function ProofVerificationPanel({
       {proofs.length === 0 ? (
         <div className="text-xs text-ink-muted">No proofs attached to this submission.</div>
       ) : (
-        <div className="space-y-4">
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {([
+              ['all', `All (${summary.total})`],
+              ['PENDING', `Pending (${counts.PENDING})`],
+              ['REJECTED', `Rejected (${counts.REJECTED})`],
+              ['VERIFIED', `Verified (${counts.VERIFIED})`],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setStatusFilter(val)}
+                className={`text-xs px-2 py-1 rounded border ${
+                  statusFilter === val
+                    ? 'bg-primary-600 text-white border-primary-600'
+                    : 'border-surface-border text-ink-secondary hover:bg-surface-muted'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {visible.length === 0 ? (
+            <div className="text-xs text-ink-muted">No proofs match this filter.</div>
+          ) : (
+          <div className="space-y-4">
           {sections.map((section) => (
             <div key={section}>
               <div className="text-xs font-semibold uppercase tracking-wider text-ink-muted mb-1.5">{section}</div>
               <div className="space-y-1.5">
-                {proofs
+                {visible
                   .filter((p) => p.section === section)
+                  .slice()
+                  .sort((a, b) => PROOF_RANK[a.status] - PROOF_RANK[b.status] || a.item.localeCompare(b.item))
                   .map((p) => (
                     <div key={p.id} className="flex items-center gap-2 rounded border border-surface-border px-3 py-2 text-xs flex-wrap">
                       <span className="font-medium text-ink-primary truncate max-w-[180px]" title={p.item}>
@@ -198,7 +249,9 @@ export default function ProofVerificationPanel({
               </div>
             </div>
           ))}
-        </div>
+          </div>
+          )}
+        </>
       )}
     </Card>
   );

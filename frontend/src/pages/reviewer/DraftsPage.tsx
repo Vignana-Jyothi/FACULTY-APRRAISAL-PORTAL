@@ -39,9 +39,27 @@ export default function DraftsPage() {
       default: return true;
     }
   };
-  const shown = rows.filter((r) =>
-    matchStatus(r) && (!q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q))
-  );
+  // Dynamic stacking: faculty with a quarter waiting to be verified float to the
+  // top (action needed), then those not started / in progress, then anyone up to
+  // date sinks to the bottom. Within a rank, most recent activity first.
+  const rankOf = (r: Row) => {
+    const d = r.draft;
+    if (d?.needsReview) return 0;
+    if (d && !d.needsReview) return 2;
+    return 1;
+  };
+  const shown = rows
+    .filter((r) =>
+      matchStatus(r) && (!q || r.name.toLowerCase().includes(q) || r.employeeCode.toLowerCase().includes(q)),
+    )
+    .slice()
+    .sort((a, b) => {
+      const r = rankOf(a) - rankOf(b);
+      if (r !== 0) return r;
+      const ta = a.lastEditedAt ? new Date(a.lastEditedAt).getTime() : 0;
+      const tb = b.lastEditedAt ? new Date(b.lastEditedAt).getTime() : 0;
+      return tb - ta;
+    });
 
   const remind = async (userId: string) => {
     setBusy('remind:' + userId);

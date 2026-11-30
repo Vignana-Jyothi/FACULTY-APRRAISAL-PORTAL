@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { AlertTriangle, CheckCircle2, Eye } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Eye, Search } from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
 import { verificationApi, type RedListRow } from '../../api/verification';
@@ -11,6 +11,8 @@ export default function RedListPage() {
   const [rows, setRows] = useState<RedListRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [yearFilter, setYearFilter] = useState('all');
 
   const load = () =>
     verificationApi
@@ -22,6 +24,27 @@ export default function RedListPage() {
   useEffect(() => {
     load();
   }, []);
+
+  const years = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.academicYear.label))).sort().reverse(),
+    [rows],
+  );
+  const q = query.trim().toLowerCase();
+  // Longest-held submissions float to the top — they have waited most for the
+  // faculty to re-upload and clear.
+  const shown = useMemo(
+    () =>
+      rows
+        .filter((r) => yearFilter === 'all' || r.academicYear.label === yearFilter)
+        .filter((r) => !q || r.user.name.toLowerCase().includes(q) || r.user.employeeCode.toLowerCase().includes(q))
+        .slice()
+        .sort((a, b) => {
+          const ta = a.heldAt ? new Date(a.heldAt).getTime() : Infinity;
+          const tb = b.heldAt ? new Date(b.heldAt).getTime() : Infinity;
+          return ta - tb;
+        }),
+    [rows, yearFilter, q],
+  );
 
   const clear = async (r: RedListRow) => {
     if (!confirm(`Clear hold for ${r.user.name}? They must have re-uploaded corrected proofs.`)) return;
@@ -53,8 +76,29 @@ export default function RedListPage() {
           <div className="text-sm text-ink-muted py-4 text-center">No held submissions. All clear.</div>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {rows.map((r) => (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="relative max-w-xs flex-1 min-w-[180px]">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search faculty name or code"
+                className="input w-full pl-9"
+              />
+            </div>
+            <select className="input max-w-[200px]" value={yearFilter} onChange={(e) => setYearFilter(e.target.value)}>
+              <option value="all">All years</option>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <span className="text-xs text-ink-muted">{shown.length} of {rows.length}</span>
+          </div>
+          {shown.length === 0 ? (
+            <Card><div className="text-sm text-ink-muted py-4 text-center">No held submissions match the current filter.</div></Card>
+          ) : (
+          <div className="space-y-3">
+          {shown.map((r) => (
             <Card key={r.id}>
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -86,7 +130,9 @@ export default function RedListPage() {
               </div>
             </Card>
           ))}
-        </div>
+          </div>
+          )}
+        </>
       )}
     </div>
   );

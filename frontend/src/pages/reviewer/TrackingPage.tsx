@@ -226,14 +226,21 @@ export default function TrackingPage() {
   const cell = (met: boolean) => `py-2 px-2 ${met ? 'text-ink-primary' : 'text-red-600'}`;
 
   const cadreOptions = data ? Object.keys(data.aggregates.byCadre) : [];
-  const filtered = (data?.rows ?? []).filter((r) => {
-    if (fCadre && (r.cadreLabel ?? 'Unassigned') !== fCadre) return false;
-    if (fTier && (r.tier ?? 'none') !== fTier) return false;
-    if (fElig === 'eligible' && r.eligible !== true) return false;
-    if (fElig === 'not' && r.eligible !== false) return false;
-    if (fElig === 'undecided' && r.eligible !== null) return false;
-    return true;
-  });
+  // Dynamic stacking: faculty whose eligibility is still undecided (pending the
+  // dean's call) float to the top, then not-eligible, then eligible. Within a
+  // rank, higher reviewed score first.
+  const eligRank = (e: boolean | null) => (e === null ? 0 : e === false ? 1 : 2);
+  const filtered = (data?.rows ?? [])
+    .filter((r) => {
+      if (fCadre && (r.cadreLabel ?? 'Unassigned') !== fCadre) return false;
+      if (fTier && (r.tier ?? 'none') !== fTier) return false;
+      if (fElig === 'eligible' && r.eligible !== true) return false;
+      if (fElig === 'not' && r.eligible !== false) return false;
+      if (fElig === 'undecided' && r.eligible !== null) return false;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => eligRank(a.eligible) - eligRank(b.eligible) || b.actuals.totalScore - a.actuals.totalScore);
 
   return (
     <div>

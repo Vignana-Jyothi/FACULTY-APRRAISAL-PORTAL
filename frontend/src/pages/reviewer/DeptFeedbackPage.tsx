@@ -15,6 +15,7 @@ export default function DeptFeedbackPage() {
   const [rows, setRows] = useState<DraftInProgressRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'to-issue' | 'issued'>('all');
   const [selected, setSelected] = useState<DraftInProgressRow | null>(null);
 
   useEffect(() => {
@@ -32,13 +33,24 @@ export default function DeptFeedbackPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  // A faculty "needs attention" when a quarter is due to be issued (or review is
+  // pending). Those float to the top; fully-issued faculty sink to the bottom.
+  const needsAttention = (r: DraftInProgressRow) => !!r.needsReview || !!r.currentReviewQuarter;
   const filtered = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (!t) return rows;
-    return rows.filter((r) =>
-      r.faculty.name.toLowerCase().includes(t) ||
-      r.faculty.employeeCode.toLowerCase().includes(t));
-  }, [rows, q]);
+    return rows
+      .filter((r) => {
+        if (statusFilter === 'to-issue' && !needsAttention(r)) return false;
+        if (statusFilter === 'issued' && !(r.issuedQuarters.length > 0 && !needsAttention(r))) return false;
+        return !t || r.faculty.name.toLowerCase().includes(t) || r.faculty.employeeCode.toLowerCase().includes(t);
+      })
+      .slice()
+      .sort((a, b) => {
+        const d = Number(needsAttention(b)) - Number(needsAttention(a));
+        if (d !== 0) return d;
+        return a.faculty.name.localeCompare(b.faculty.name);
+      });
+  }, [rows, q, statusFilter]);
 
   return (
     <div>
@@ -52,7 +64,7 @@ export default function DeptFeedbackPage() {
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
         {/* Faculty list + search */}
         <Card className="h-fit">
-          <div className="relative mb-3">
+          <div className="relative mb-2">
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted" />
             <input
               value={q}
@@ -61,6 +73,15 @@ export default function DeptFeedbackPage() {
               className="w-full border border-surface-border rounded pl-8 pr-3 py-2 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'to-issue' | 'issued')}
+            className="w-full border border-surface-border rounded px-3 py-2 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500 mb-3"
+          >
+            <option value="all">All faculty</option>
+            <option value="to-issue">To issue (quarter due)</option>
+            <option value="issued">Issued (nothing due)</option>
+          </select>
           {loading ? (
             <div className="text-sm text-ink-muted px-1">Loading...</div>
           ) : filtered.length === 0 ? (
