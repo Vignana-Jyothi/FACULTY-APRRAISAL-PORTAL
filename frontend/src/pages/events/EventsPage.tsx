@@ -25,8 +25,53 @@ const TYPE_LABELS: Record<string, string> = {
 const SCOPE_LABELS: Record<string, string> = {
   INTERNATIONAL: 'International',
   NATIONAL: 'National',
-  INTER_COLLEGE: 'Inter College',
-  INTRA_COLLEGE: 'Intra College',
+  INSTITUTIONAL: 'Institutional',
+  DEPARTMENTAL: 'Departmental',
+};
+const SUPPORT_LABELS: Record<string, string> = {
+  FINANCIAL: 'Financial',
+  TECHNICAL: 'Technical',
+  INFRASTRUCTURE: 'Infrastructure',
+  OTHER: 'Other',
+};
+const NATURE_EXAMPLES = [
+  'Technical support',
+  'Resource-person support',
+  'Knowledge sharing',
+  'Joint organization',
+  'Infrastructure support',
+];
+const MAX_DAYS = 30;
+interface DayReport {
+  day: number;
+  date: string;
+  activities: string;
+  sessionDetails: string;
+  resourcePersons: string[];
+  observations: string;
+  photoUrls: string[];
+}
+const DOC_ACCEPT = '.pdf,.doc,.docx';
+const addDays = (s: string, n: number) => {
+  const d = new Date(`${s}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+// One section per programme day; keeps what was typed for days that still exist.
+const syncDays = (existing: DayReport[], start: string, end: string): DayReport[] => {
+  const n = durationDays(start, end);
+  if (n === null || n > MAX_DAYS) return existing;
+  return Array.from({ length: n }, (_, i) => ({
+    ...(existing[i] ?? { activities: '', sessionDetails: '', resourcePersons: [''], observations: '', photoUrls: [] }),
+    day: i + 1,
+    date: addDays(start, i),
+  }));
+};
+// Academic year "2025" = Jun 2025 – May 2026 (matches the server filter).
+const yearOptions = () => {
+  const now = new Date();
+  const cur = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return Array.from({ length: 8 }, (_, i) => cur + 1 - i);
 };
 type Variant = 'academic' | 'industry' | 'induction' | 'others';
 const eventVariant = (t: string): Variant =>
@@ -34,7 +79,8 @@ const eventVariant = (t: string): Variant =>
   : t === 'INDUCTION_PROGRAM' ? 'induction'
   : (t === 'OTHER' || t === 'PTM') ? 'others'
   : 'academic';
-const EXTERNAL_SCOPES = ['INTERNATIONAL', 'NATIONAL', 'INTER_COLLEGE'];
+const EXTERNAL_SCOPES = ['INTERNATIONAL', 'NATIONAL', 'INSTITUTIONAL'];
+const wholeNum = (v: string) => v === '' || /^\d+$/.test(v);
 const durationDays = (s: string, e: string) => {
   if (!s || !e) return null;
   const d = Math.round((new Date(e).getTime() - new Date(s).getTime()) / 86400000) + 1;
@@ -56,6 +102,8 @@ const REPORT_FIELDS: [string, string][] = [
   ['venue', 'Venue'],
   ['audienceInternal', 'Participants (Internal)'],
   ['audienceOutsiders', 'Participants (External)'],
+  ['audienceTotal', 'Participants (Total)'],
+  ['leadCoordinator', 'Lead Coordinator'],
   ['targetAudienceType', 'Target Audience'],
   ['resourcePersons', 'Resource Persons'],
   ['brochureUrl', 'Brochure'],
@@ -69,7 +117,18 @@ const REPORT_FIELDS: [string, string][] = [
   ['hasCollaboration', 'Collaboration'],
   ['collabType', 'Collaboration Type'],
   ['collaboratorName', 'Collaborator'],
-  ['sponsorship', 'Sponsorship'],
+  ['collabDepartment', 'Collaborator Dept/Unit'],
+  ['collabContactName', 'Collaborator Contact'],
+  ['collabContactDesignation', 'Collaborator Designation'],
+  ['collabNature', 'Nature of Collaboration'],
+  ['collabDetails', 'Collaboration Details'],
+  ['collabDocUrl', 'Collaboration Document'],
+  ['isSponsored', 'Sponsored'],
+  ['sponsorOrg', 'Sponsoring Organization'],
+  ['sponsorAmount', 'Sponsorship Amount (INR)'],
+  ['sponsorType', 'Type of Support'],
+  ['sponsorDetails', 'Sponsorship Details'],
+  ['sponsorLetterUrl', 'Sponsorship Letter'],
   ['outcomes', 'Outcomes'],
 ];
 
@@ -100,7 +159,20 @@ const emptyForm = () => ({
   hasCollaboration: false,
   collabType: '',
   collaboratorName: '',
-  sponsorship: '',
+  collabDepartment: '',
+  collabContactName: '',
+  collabContactDesignation: '',
+  collabNature: '',
+  collabDetails: '',
+  collabDocUrl: null as string | null,
+  isSponsored: false,
+  sponsorOrg: '',
+  sponsorAmount: '',
+  sponsorType: '',
+  sponsorDetails: '',
+  sponsorLetterUrl: null as string | null,
+  leadCoordinatorId: '',
+  dayWiseReports: [] as DayReport[],
   scheduleFileUrl: null as string | null,
   photoUrls: [] as string[],
 });
@@ -126,6 +198,9 @@ export default function EventsPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const [scopeFilter, setScopeFilter] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [yearFilter, setYearFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm());
@@ -137,6 +212,8 @@ export default function EventsPage() {
     if (typeFilter) p.type = typeFilter;
     if (scopeFilter) p.scope = scopeFilter;
     if (isCampus && deptFilter) p.dept = deptFilter;
+    if (debouncedSearch.trim()) p.q = debouncedSearch.trim();
+    if (yearFilter) p.year = yearFilter;
     return p;
   };
 
@@ -148,7 +225,11 @@ export default function EventsPage() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [typeFilter, scopeFilter, deptFilter]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  useEffect(() => { load(); }, [typeFilter, scopeFilter, deptFilter, debouncedSearch, yearFilter]);
   useEffect(() => { userApi.listDepartments().then(setDepts).catch(() => {}); }, []);
   useEffect(() => {
     if (myDeptId) userApi.listUsers({ dept: myDeptId }).then(setFaculty).catch(() => {});
@@ -193,7 +274,22 @@ export default function EventsPage() {
       hasCollaboration: !!ev.hasCollaboration,
       collabType: ev.collabType ?? '',
       collaboratorName: ev.collaboratorName ?? '',
-      sponsorship: ev.sponsorship ?? '',
+      collabDepartment: ev.collabDepartment ?? '',
+      collabContactName: ev.collabContactName ?? '',
+      collabContactDesignation: ev.collabContactDesignation ?? '',
+      collabNature: ev.collabNature ?? '',
+      collabDetails: ev.collabDetails ?? '',
+      collabDocUrl: ev.collabDocUrl ?? null,
+      isSponsored: !!ev.isSponsored,
+      sponsorOrg: ev.sponsorOrg ?? '',
+      sponsorAmount: ev.sponsorAmount != null ? String(ev.sponsorAmount) : '',
+      sponsorType: ev.sponsorType ?? '',
+      sponsorDetails: ev.sponsorDetails ?? '',
+      sponsorLetterUrl: ev.sponsorLetterUrl ?? null,
+      leadCoordinatorId: ev.leadCoordinatorId ?? '',
+      dayWiseReports: Array.isArray(ev.dayWiseReports)
+        ? ev.dayWiseReports.map((r: any) => ({ ...r, resourcePersons: r.resourcePersons?.length ? r.resourcePersons : [''], photoUrls: r.photoUrls ?? [] }))
+        : [],
       scheduleFileUrl: ev.scheduleFileUrl ?? null,
       photoUrls: ev.photoUrls ?? [],
     });
@@ -204,6 +300,28 @@ export default function EventsPage() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const num = (v: string) => (v === '' ? null : Number(v));
+    const vr = eventVariant(form.type);
+    const ac = vr === 'academic';
+    if (ac && (!form.eventName.trim() || !form.startDate || !form.endDate || !form.venue.trim())) {
+      toast.error('Event title, from date, to date and venue are required'); return;
+    }
+    if (form.startDate && form.endDate && form.endDate < form.startDate) {
+      toast.error('To date must be on or after the from date'); return;
+    }
+    if (!wholeNum(form.audienceInternal) || !wholeNum(form.audienceOutsiders) || !wholeNum(form.studentCount)) {
+      toast.error('Participant counts must be non-negative whole numbers'); return;
+    }
+    const chosen = form.coordinatorIds.filter(Boolean);
+    if (new Set(chosen).size !== chosen.length) { toast.error('The same faculty member is selected twice'); return; }
+    if (ac && form.isSponsored && form.sponsorAmount !== '' && !(Number(form.sponsorAmount) >= 0)) {
+      toast.error('Sponsorship amount cannot be negative'); return;
+    }
+    if (vr === 'induction') {
+      const n = durationDays(form.startDate, form.endDate);
+      if (n !== null && n > MAX_DAYS) { toast.error(`Induction programme can span at most ${MAX_DAYS} days`); return; }
+    }
+    const collab = ac && form.hasCollaboration;
+    const spons = ac && form.isSponsored;
     const payload: any = {
       eventName: form.eventName.trim(),
       type: form.type,
@@ -226,11 +344,26 @@ export default function EventsPage() {
       targetBatch: form.targetBatch,
       studentCount: num(form.studentCount),
       audienceInternal: num(form.audienceInternal),
-      audienceOutsiders: num(form.audienceOutsiders),
+      audienceOutsiders: ac && form.scope === 'DEPARTMENTAL' ? null : num(form.audienceOutsiders),
       hasCollaboration: form.hasCollaboration,
-      collabType: form.hasCollaboration ? form.collabType || null : null,
-      collaboratorName: form.hasCollaboration ? form.collaboratorName : null,
-      sponsorship: form.hasCollaboration ? form.sponsorship : null,
+      collabType: collab ? form.collabType || null : null,
+      collaboratorName: collab ? form.collaboratorName : null,
+      collabDepartment: collab ? form.collabDepartment : null,
+      collabContactName: collab ? form.collabContactName : null,
+      collabContactDesignation: collab ? form.collabContactDesignation : null,
+      collabNature: collab ? form.collabNature : null,
+      collabDetails: collab ? form.collabDetails : null,
+      collabDocUrl: collab ? form.collabDocUrl : null,
+      isSponsored: spons,
+      sponsorOrg: spons ? form.sponsorOrg : null,
+      sponsorAmount: spons ? num(form.sponsorAmount) : null,
+      sponsorType: spons ? form.sponsorType || null : null,
+      sponsorDetails: spons ? form.sponsorDetails : null,
+      sponsorLetterUrl: spons ? form.sponsorLetterUrl : null,
+      leadCoordinatorId: chosen.includes(form.leadCoordinatorId) ? form.leadCoordinatorId : null,
+      dayWiseReports: vr === 'induction'
+        ? form.dayWiseReports.map((r) => ({ ...r, resourcePersons: r.resourcePersons.map((x) => x.trim()).filter(Boolean) }))
+        : null,
       scheduleFileUrl: form.scheduleFileUrl,
       photoUrls: form.photoUrls,
     };
@@ -292,6 +425,23 @@ export default function EventsPage() {
   const btnSecondary = "flex items-center gap-2 border border-surface-border bg-surface-card text-ink-primary px-4 py-2 rounded text-sm font-medium hover:bg-surface-muted disabled:opacity-50";
 
   const v = eventVariant(form.type);
+  const dateRangeBad = !!form.startDate && !!form.endDate && form.endDate < form.startDate;
+  const durDays = durationDays(form.startDate, form.endDate);
+  const showExternal = EXTERNAL_SCOPES.includes(form.scope);
+  const totalParticipants = (Number(form.audienceInternal) || 0) + (showExternal ? Number(form.audienceOutsiders) || 0 : 0);
+  const setStart = (start: string) => setForm((f) => {
+    const end = f.endDate && start && f.endDate < start ? '' : f.endDate; // force To date to be re-picked
+    return { ...f, startDate: start, endDate: end, dayWiseReports: v === 'induction' ? syncDays(f.dayWiseReports, start, end) : f.dayWiseReports };
+  });
+  const setEnd = (end: string) => setForm((f) => ({
+    ...f, endDate: end, dayWiseReports: v === 'induction' ? syncDays(f.dayWiseReports, f.startDate, end) : f.dayWiseReports,
+  }));
+  const setDay = (i: number, patch: Partial<DayReport>) =>
+    setForm((f) => ({ ...f, dayWiseReports: f.dayWiseReports.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+  const removeCoordinator = (i: number) => setForm((f) => {
+    const next = f.coordinatorIds.length > 1 ? f.coordinatorIds.filter((_, j) => j !== i) : [''];
+    return { ...f, coordinatorIds: next, leadCoordinatorId: next.includes(f.leadCoordinatorId) ? f.leadCoordinatorId : '' };
+  });
 
   return (
     <div>
@@ -307,6 +457,16 @@ export default function EventsPage() {
       />
 
       <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by event title"
+          className={`${selectCls} w-56`}
+        />
+        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className={selectCls} title="Filter by academic year">
+          <option value="">All academic years</option>
+          {yearOptions().map((y) => <option key={y} value={String(y)}>{y}-{String(y + 1).slice(2)}</option>)}
+        </select>
         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={selectCls} title="Filter by type">
           <option value="">All types</option>
           {Object.entries(TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -321,9 +481,9 @@ export default function EventsPage() {
             {depts.map((d) => <option key={d.id} value={d.id}>{d.code} — {d.name}</option>)}
           </select>
         )}
-        {(typeFilter || scopeFilter || deptFilter) && (
+        {(typeFilter || scopeFilter || deptFilter || search || yearFilter) && (
           <button
-            onClick={() => { setTypeFilter(''); setScopeFilter(''); setDeptFilter(''); }}
+            onClick={() => { setTypeFilter(''); setScopeFilter(''); setDeptFilter(''); setSearch(''); setYearFilter(''); }}
             className="text-xs text-primary-600 hover:underline whitespace-nowrap"
           >
             Clear filters
@@ -440,16 +600,19 @@ export default function EventsPage() {
               {(v === 'academic' || v === 'induction') ? (
                 <>
                   <div>
-                    <label className={labelCls}>Start Date</label>
-                    <input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} className={inputCls} />
+                    <label className={labelCls}>From Date{v === 'academic' ? ' *' : ''}</label>
+                    <input type="date" required={v === 'academic'} value={form.startDate} onChange={(e) => setStart(e.target.value)} className={inputCls} />
                   </div>
                   <div>
-                    <label className={labelCls}>End Date</label>
-                    <input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} className={inputCls} />
+                    <label className={labelCls}>To Date{v === 'academic' ? ' *' : ''}</label>
+                    <input type="date" required={v === 'academic'} min={form.startDate || undefined} value={form.endDate} onChange={(e) => setEnd(e.target.value)} className={inputCls} />
                   </div>
-                  {durationDays(form.startDate, form.endDate) !== null && (
+                  {dateRangeBad && (
+                    <div className="col-span-2 text-xs text-danger-500">To date must be on or after the from date.</div>
+                  )}
+                  {!dateRangeBad && durDays !== null && (
                     <div className="col-span-2 text-xs text-ink-muted">
-                      Duration: {durationDays(form.startDate, form.endDate)} day(s)
+                      Duration: {durDays} day(s)
                     </div>
                   )}
                 </>
@@ -462,8 +625,8 @@ export default function EventsPage() {
 
               {(v === 'academic' || v === 'others') && (
                 <div className="col-span-2">
-                  <label className={labelCls}>Venue</label>
-                  <input value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} className={inputCls} />
+                  <label className={labelCls}>Venue{v === 'academic' ? ' *' : ''}</label>
+                  <input required={v === 'academic'} value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} className={inputCls} />
                 </div>
               )}
 
@@ -475,14 +638,18 @@ export default function EventsPage() {
                   </div>
                   <div>
                     <label className={labelCls}>Participants — Internal</label>
-                    <input type="number" min={0} value={form.audienceInternal} onChange={(e) => setForm({ ...form, audienceInternal: e.target.value })} className={inputCls} />
+                    <input type="number" min={0} step={1} value={form.audienceInternal} onChange={(e) => setForm({ ...form, audienceInternal: e.target.value })} className={inputCls} />
                   </div>
-                  {EXTERNAL_SCOPES.includes(form.scope) && (
+                  {showExternal && (
                     <div>
                       <label className={labelCls}>Participants — External</label>
-                      <input type="number" min={0} value={form.audienceOutsiders} onChange={(e) => setForm({ ...form, audienceOutsiders: e.target.value })} className={inputCls} />
+                      <input type="number" min={0} step={1} value={form.audienceOutsiders} onChange={(e) => setForm({ ...form, audienceOutsiders: e.target.value })} className={inputCls} />
                     </div>
                   )}
+                  <div>
+                    <label className={labelCls}>Participants — Total</label>
+                    <input readOnly value={totalParticipants} className={`${inputCls} bg-surface-muted`} />
+                  </div>
 
                   <div className="col-span-2">
                     <label className="flex items-center gap-2 text-sm text-ink-secondary cursor-pointer">
@@ -492,7 +659,7 @@ export default function EventsPage() {
                         checked={form.hasCollaboration}
                         onChange={(e) => setForm({ ...form, hasCollaboration: e.target.checked })}
                       />
-                      Has collaboration
+                      Event conducted in collaboration
                     </label>
                   </div>
                   {form.hasCollaboration && (
@@ -505,12 +672,84 @@ export default function EventsPage() {
                         </select>
                       </div>
                       <div>
-                        <label className={labelCls}>Collaborator Name</label>
+                        <label className={labelCls}>Collaborating Institution / Organization</label>
                         <input value={form.collaboratorName} onChange={(e) => setForm({ ...form, collaboratorName: e.target.value })} className={inputCls} />
                       </div>
+                      <div>
+                        <label className={labelCls}>Department / Unit</label>
+                        <input value={form.collabDepartment} onChange={(e) => setForm({ ...form, collabDepartment: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Contact Person</label>
+                        <input value={form.collabContactName} onChange={(e) => setForm({ ...form, collabContactName: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Contact Designation</label>
+                        <input value={form.collabContactDesignation} onChange={(e) => setForm({ ...form, collabContactDesignation: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Nature of Collaboration</label>
+                        <input list="collab-nature-examples" value={form.collabNature} onChange={(e) => setForm({ ...form, collabNature: e.target.value })} className={inputCls} />
+                        <datalist id="collab-nature-examples">
+                          {NATURE_EXAMPLES.map((n) => <option key={n} value={n} />)}
+                        </datalist>
+                      </div>
                       <div className="col-span-2">
-                        <label className={labelCls}>Sponsorship</label>
-                        <input value={form.sponsorship} onChange={(e) => setForm({ ...form, sponsorship: e.target.value })} className={inputCls} />
+                        <label className={labelCls}>Collaboration Details</label>
+                        <textarea rows={3} value={form.collabDetails} onChange={(e) => setForm({ ...form, collabDetails: e.target.value })} className={inputCls} />
+                      </div>
+                      <div className="col-span-2">
+                        <label className={labelCls}>Collaboration Document (MoU / agreement / letter)</label>
+                        <FileUpload
+                          value={form.collabDocUrl}
+                          onChange={(url) => setForm({ ...form, collabDocUrl: url })}
+                          accept={DOC_ACCEPT}
+                          label="Upload document"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="col-span-2">
+                    <label className="flex items-center gap-2 text-sm text-ink-secondary cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="cursor-pointer accent-accent-500"
+                        checked={form.isSponsored}
+                        onChange={(e) => setForm({ ...form, isSponsored: e.target.checked })}
+                      />
+                      Event is sponsored / funded
+                    </label>
+                  </div>
+                  {form.isSponsored && (
+                    <>
+                      <div>
+                        <label className={labelCls}>Sponsoring Organization</label>
+                        <input value={form.sponsorOrg} onChange={(e) => setForm({ ...form, sponsorOrg: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Sponsorship Amount (₹)</label>
+                        <input type="number" min={0} step="any" value={form.sponsorAmount} onChange={(e) => setForm({ ...form, sponsorAmount: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Type of Support</label>
+                        <select value={form.sponsorType} onChange={(e) => setForm({ ...form, sponsorType: e.target.value })} className={inputCls}>
+                          <option value="">— Select —</option>
+                          {Object.entries(SUPPORT_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                        </select>
+                      </div>
+                      <div className="col-span-2">
+                        <label className={labelCls}>Sponsorship Details</label>
+                        <textarea rows={3} value={form.sponsorDetails} onChange={(e) => setForm({ ...form, sponsorDetails: e.target.value })} className={inputCls} />
+                      </div>
+                      <div className="col-span-2">
+                        <label className={labelCls}>Sponsorship Letter</label>
+                        <FileUpload
+                          value={form.sponsorLetterUrl}
+                          onChange={(url) => setForm({ ...form, sponsorLetterUrl: url })}
+                          accept={DOC_ACCEPT + ',.png,.jpg,.jpeg'}
+                          label="Upload letter"
+                        />
                       </div>
                     </>
                   )}
@@ -628,12 +867,23 @@ export default function EventsPage() {
                       >
                         <option value="">— Select Coordinator —</option>
                         {faculty.map((f) => (
-                          <option key={f.id} value={f.id}>{f.name} ({f.employeeCode})</option>
+                          <option key={f.id} value={f.id} disabled={f.id !== c && form.coordinatorIds.includes(f.id)}>{f.name} ({f.employeeCode})</option>
                         ))}
                       </select>
+                      <label className="flex items-center gap-1 text-xs text-ink-secondary shrink-0 cursor-pointer" title="Lead / primary coordinator">
+                        <input
+                          type="radio"
+                          name="leadCoordinator"
+                          className="accent-accent-500"
+                          disabled={!c}
+                          checked={!!c && form.leadCoordinatorId === c}
+                          onChange={() => setForm({ ...form, leadCoordinatorId: c })}
+                        />
+                        Lead
+                      </label>
                       <button
                         type="button"
-                        onClick={() => setForm({ ...form, coordinatorIds: form.coordinatorIds.length > 1 ? form.coordinatorIds.filter((_, j) => j !== i) : [''] })}
+                        onClick={() => removeCoordinator(i)}
                         className="text-danger-500 hover:text-red-700 shrink-0"
                         title="Remove"
                       >
@@ -650,6 +900,91 @@ export default function EventsPage() {
                   </button>
                 </div>
               </div>
+
+              {v === 'induction' && (
+                <div className="col-span-2 space-y-3">
+                  <label className={labelCls}>Day-wise Programme Reports</label>
+                  {durDays !== null && durDays > MAX_DAYS && (
+                    <div className="text-xs text-danger-500">Day-wise reports support at most {MAX_DAYS} days; shorten the date range.</div>
+                  )}
+                  {form.dayWiseReports.length === 0 && (
+                    <div className="text-xs text-ink-muted">Pick the From and To dates to generate one report per day.</div>
+                  )}
+                  {form.dayWiseReports.map((r, i) => (
+                    <div key={r.day} className="border border-surface-border rounded p-3 space-y-2">
+                      <div className="text-xs font-semibold text-ink-primary">Day {r.day} — {fmtDate(r.date)}</div>
+                      <div>
+                        <label className={labelCls}>Activities conducted</label>
+                        <textarea rows={2} value={r.activities} onChange={(e) => setDay(i, { activities: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Session details</label>
+                        <textarea rows={2} value={r.sessionDetails} onChange={(e) => setDay(i, { sessionDetails: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Resource persons</label>
+                        <div className="space-y-2">
+                          {r.resourcePersons.map((rp, k) => (
+                            <div key={k} className="flex items-center gap-2">
+                              <input
+                                value={rp}
+                                onChange={(e) => setDay(i, { resourcePersons: r.resourcePersons.map((x, j) => (j === k ? e.target.value : x)) })}
+                                placeholder="Resource person name"
+                                className={inputCls}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setDay(i, { resourcePersons: r.resourcePersons.length > 1 ? r.resourcePersons.filter((_, j) => j !== k) : [''] })}
+                                className="text-danger-500 hover:text-red-700 shrink-0"
+                                title="Remove"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ))}
+                          <button type="button" onClick={() => setDay(i, { resourcePersons: [...r.resourcePersons, ''] })} className="text-xs text-primary-600 hover:underline font-medium">
+                            + Add Resource Person
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Observations</label>
+                        <textarea rows={2} value={r.observations} onChange={(e) => setDay(i, { observations: e.target.value })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label className={labelCls}>Photographs</label>
+                        <div className="space-y-2">
+                          {r.photoUrls.map((u, k) => (
+                            <FileUpload
+                              key={u}
+                              value={u}
+                              onChange={(url) => setForm((f) => ({
+                                ...f,
+                                dayWiseReports: f.dayWiseReports.map((x, j) => (j !== i ? x : {
+                                  ...x,
+                                  photoUrls: url ? x.photoUrls.map((y, m) => (m === k ? url : y)) : x.photoUrls.filter((_, m) => m !== k),
+                                })),
+                              }))}
+                            />
+                          ))}
+                          <FileUpload
+                            key={`new-${i}-${r.photoUrls.length}`}
+                            value={null}
+                            label="Upload photo"
+                            accept=".png,.jpg,.jpeg,.webp"
+                            onChange={(url) => {
+                              if (url) setForm((f) => ({
+                                ...f,
+                                dayWiseReports: f.dayWiseReports.map((x, j) => (j === i ? { ...x, photoUrls: [...x.photoUrls, url] } : x)),
+                              }));
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {v === 'academic' && (
                 <div className="col-span-2">

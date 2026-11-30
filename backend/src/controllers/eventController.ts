@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import * as XLSX from 'xlsx';
 import prisma from '../utils/prismaClient';
-import { DeptEventType, DeptEventScope, EventCollabType, RoleType, Prisma } from '@prisma/client';
+import { DeptEventType, DeptEventScope, EventCollabType, EventSupportType, RoleType, Prisma } from '@prisma/client';
 import { deptIdsFor } from '../utils/roles';
 import { renderHtmlToPdf, renderEventsReportHtml } from '../services/pdfService';
 
@@ -43,7 +43,20 @@ export const EVENT_COLUMNS: Record<string, string> = {
   hasCollaboration: 'Collaboration',
   collabType: 'Collaboration Type',
   collaboratorName: 'Collaborator',
-  sponsorship: 'Sponsorship',
+  audienceTotal: 'Participants (Total)',
+  collabDepartment: 'Collaborator Dept/Unit',
+  collabContactName: 'Collaborator Contact',
+  collabContactDesignation: 'Collaborator Designation',
+  collabNature: 'Nature of Collaboration',
+  collabDetails: 'Collaboration Details',
+  collabDocUrl: 'Collaboration Document',
+  isSponsored: 'Sponsored',
+  sponsorOrg: 'Sponsoring Organization',
+  sponsorAmount: 'Sponsorship Amount (INR)',
+  sponsorType: 'Type of Support',
+  sponsorDetails: 'Sponsorship Details',
+  sponsorLetterUrl: 'Sponsorship Letter',
+  leadCoordinator: 'Lead Coordinator',
   brochureUrl: 'Brochure',
   posterUrl: 'Poster',
   outcomes: 'Outcomes',
@@ -67,6 +80,24 @@ function normalizeByVariant<T extends Record<string, any>>(data: T): T {
     d.collabType = null;
     d.collaboratorName = null;
     d.sponsorship = null;
+    noCollabDetail();
+    noSponsor();
+  };
+  const noCollabDetail = () => {
+    d.collabDepartment = null;
+    d.collabContactName = null;
+    d.collabContactDesignation = null;
+    d.collabNature = null;
+    d.collabDetails = null;
+    d.collabDocUrl = null;
+  };
+  const noSponsor = () => {
+    d.isSponsored = false;
+    d.sponsorOrg = null;
+    d.sponsorAmount = null;
+    d.sponsorType = null;
+    d.sponsorDetails = null;
+    d.sponsorLetterUrl = null;
   };
   const noMedia = () => {
     d.brochureUrl = null;
@@ -87,7 +118,9 @@ function normalizeByVariant<T extends Record<string, any>>(data: T): T {
   const noInduction = () => {
     d.targetBatch = null;
     d.studentCount = null;
+    d.dayWiseReports = null;
   };
+  if (!Array.isArray(d.coordinatorIds) || d.coordinatorIds.length === 0) d.leadCoordinatorId = null;
   switch (eventVariant(d.type)) {
     case 'industry':
       d.scope = null; d.endDate = null; noCollab(); noMedia(); noAudience(); d.scheduleFileUrl = null; noInduction();
@@ -100,11 +133,18 @@ function normalizeByVariant<T extends Record<string, any>>(data: T): T {
       break;
     case 'academic':
       noIndustry(); noInduction();
-      if (d.scope === 'INTRA_COLLEGE') d.audienceOutsiders = null;
+      if (d.scope === 'DEPARTMENTAL') d.audienceOutsiders = null;
+      if (d.hasCollaboration === false) { d.collabType = null; d.collaboratorName = null; noCollabDetail(); }
+      if (d.isSponsored === false) noSponsor();
+      d.sponsorship = null;
       break;
   }
   return d as T;
 }
+
+// Prisma wants DbNull (not JS null) to clear a Json column.
+const jsonDb = <T extends { dayWiseReports?: unknown }>(d: T) =>
+  ({ ...d, dayWiseReports: d.dayWiseReports === null ? Prisma.DbNull : d.dayWiseReports } as Omit<T, 'dayWiseReports'> & { dayWiseReports?: Prisma.InputJsonValue | typeof Prisma.DbNull });
 
 // Empty form strings mean "leave unset".
 // '' or null/undefined from the form means "clear this field"; keep null so a
@@ -117,6 +157,8 @@ const optInt = z.preprocess(
   z.number().int().min(0).nullable().optional(),
 );
 const optEnum = <T extends Record<string, string>>(e: T) => z.preprocess(emptyToNull, z.nativeEnum(e).nullable().optional());
+
+const MAX_PROGRAMME_DAYS = 30;
 
 const baseSchema = z.object({
   departmentId: z.string().min(1),
@@ -146,6 +188,34 @@ const baseSchema = z.object({
   collabType: optEnum(EventCollabType),
   collaboratorName: optStr,
   sponsorship: optStr,
+  collabDepartment: optStr,
+  collabContactName: optStr,
+  collabContactDesignation: optStr,
+  collabNature: optStr,
+  collabDetails: optStr,
+  collabDocUrl: optStr,
+  isSponsored: z.boolean().default(false),
+  sponsorOrg: optStr,
+  sponsorAmount: z.preprocess(
+    (v) => (v === '' || v == null ? null : Number(v)),
+    z.number().finite().min(0, 'Sponsorship amount cannot be negative').nullable().optional(),
+  ),
+  sponsorType: optEnum(EventSupportType),
+  sponsorDetails: optStr,
+  sponsorLetterUrl: optStr,
+  leadCoordinatorId: optStr,
+  dayWiseReports: z.preprocess(
+    (v) => (v == null || v === '' ? null : v),
+    z.array(z.object({
+      day: z.number().int().min(1),
+      date: z.string().max(10).default(''),
+      activities: z.string().default(''),
+      sessionDetails: z.string().default(''),
+      resourcePersons: z.array(z.string()).default([]),
+      observations: z.string().default(''),
+      photoUrls: z.array(z.string()).default([]),
+    })).max(MAX_PROGRAMME_DAYS, `At most ${MAX_PROGRAMME_DAYS} day-wise reports`).nullable().optional(),
+  ),
   scheduleFileUrl: optStr,
   photoUrls: z.array(z.string()).max(2, 'At most 2 photos allowed').default([]),
   outcomes: optStr,
@@ -160,8 +230,45 @@ const typeOtherOk = (d: { type?: string; typeOther?: string | null }) =>
   d.type !== 'OTHER' || !!(d.typeOther && d.typeOther.trim().length > 0);
 const typeOtherRefine = { message: 'Specify the event type', path: ['typeOther'] };
 
-const createSchema = baseSchema.refine(periodOk, periodRefine).refine(typeOtherOk, typeOtherRefine);
-const updateSchema = baseSchema.omit({ departmentId: true }).partial().refine(periodOk, periodRefine).refine(typeOtherOk, typeOtherRefine);
+// Academic events must carry title, both dates and venue. On create a missing key
+// fails; on a partial update only a key that is present-and-blank fails.
+const academicRequired = (strict: boolean) => (d: Record<string, any>) => {
+  if (!d.type || eventVariant(d.type) !== 'academic') return true;
+  const blank = (k: string) => {
+    if (d[k] === undefined) return strict;
+    return d[k] === null || (typeof d[k] === 'string' && d[k].trim() === '');
+  };
+  return !['eventName', 'startDate', 'endDate', 'venue'].some(blank);
+};
+const academicRefine = { message: 'Event title, from date, to date and venue are required' };
+
+const coordinatorsOk = (d: { coordinatorIds?: string[] }) => {
+  const ids = (d.coordinatorIds ?? []).filter(Boolean);
+  return new Set(ids).size === ids.length;
+};
+const coordinatorsRefine = { message: 'The same faculty member cannot be selected twice', path: ['coordinatorIds'] };
+const leadOk = (d: { coordinatorIds?: string[]; leadCoordinatorId?: string | null }) =>
+  !d.leadCoordinatorId || d.coordinatorIds === undefined || d.coordinatorIds.includes(d.leadCoordinatorId);
+const leadRefine = { message: 'The lead coordinator must be one of the selected coordinators', path: ['leadCoordinatorId'] };
+
+const inclusiveDays = (s: Date, e: Date) => Math.round((e.getTime() - s.getTime()) / 86400000) + 1;
+const inductionOk = (d: { type?: string; startDate?: Date | null; endDate?: Date | null; dayWiseReports?: unknown[] | null }) => {
+  if (!d.type || eventVariant(d.type) !== 'induction') return true;
+  if (!d.startDate || !d.endDate || d.endDate < d.startDate) return true; // period refine reports this
+  const days = inclusiveDays(d.startDate, d.endDate);
+  if (days > MAX_PROGRAMME_DAYS) return false;
+  return !d.dayWiseReports || d.dayWiseReports.length <= days;
+};
+const inductionRefine = { message: `Induction programme can span at most ${MAX_PROGRAMME_DAYS} days, with one report per day`, path: ['dayWiseReports'] };
+
+const createSchema = baseSchema
+  .refine(periodOk, periodRefine).refine(typeOtherOk, typeOtherRefine)
+  .refine(academicRequired(true), academicRefine)
+  .refine(coordinatorsOk, coordinatorsRefine).refine(leadOk, leadRefine).refine(inductionOk, inductionRefine);
+const updateSchema = baseSchema.omit({ departmentId: true }).partial()
+  .refine(periodOk, periodRefine).refine(typeOtherOk, typeOtherRefine)
+  .refine(academicRequired(false), academicRefine)
+  .refine(coordinatorsOk, coordinatorsRefine).refine(leadOk, leadRefine).refine(inductionOk, inductionRefine);
 
 const EVENT_INCLUDE = {
   department: { select: { code: true, name: true } },
@@ -175,10 +282,16 @@ const EVENT_ORDER: Prisma.DeptEventOrderByWithRelationInput[] = [
 
 function buildWhere(req: Request): Prisma.DeptEventWhereInput {
   const scope = eventScope(req);
-  const { type, scope: evScope, dept } = req.query as Record<string, string | undefined>;
+  const { type, scope: evScope, dept, q, year } = req.query as Record<string, string | undefined>;
   const where: Prisma.DeptEventWhereInput = {};
   if (type && (Object.values(DeptEventType) as string[]).includes(type)) where.type = type as DeptEventType;
   if (evScope && (Object.values(DeptEventScope) as string[]).includes(evScope)) where.scope = evScope as DeptEventScope;
+  if (q && q.trim()) where.eventName = { contains: q.trim(), mode: 'insensitive' };
+  // Academic year "2025" = 1 Jun 2025 .. 31 May 2026, by the event's start date.
+  if (year && /^\d{4}$/.test(year)) {
+    const y = Number(year);
+    where.startDate = { gte: new Date(Date.UTC(y, 5, 1)), lt: new Date(Date.UTC(y + 1, 5, 1)) };
+  }
   if (scope === null) {
     if (dept) where.departmentId = dept;
   } else if (dept) {
@@ -223,7 +336,7 @@ export async function createEvent(req: Request, res: Response) {
 
   const event = await prisma.$transaction(async (tx) => {
     const created = await tx.deptEvent.create({
-      data: { ...data, createdById: req.user!.id },
+      data: { ...jsonDb(data), createdById: req.user!.id },
       include: EVENT_INCLUDE,
     });
     await tx.auditLog.create({
@@ -252,7 +365,7 @@ export async function updateEvent(req: Request, res: Response) {
 
   const updated = await prisma.deptEvent.update({
     where: { id: existing.id },
-    data: normalizeByVariant(parsed.data),
+    data: jsonDb(normalizeByVariant(parsed.data)),
     include: EVENT_INCLUDE,
   });
   return res.json(updated);
@@ -284,7 +397,14 @@ function fmtDate(d: Date | null): string {
 function cellValue(e: any, key: string, nameMap: Map<string, string>): string {
   switch (key) {
     case 'type': return e.type === 'OTHER' ? (e.typeOther || 'Other') : humanize(e.type);
-    case 'scope': case 'collabType': return humanize(e[key]);
+    case 'scope': case 'collabType': case 'sponsorType': return humanize(e[key]);
+    case 'audienceTotal': {
+      if (e.audienceInternal == null && e.audienceOutsiders == null) return '';
+      return String((e.audienceInternal ?? 0) + (e.scope === 'DEPARTMENTAL' ? 0 : (e.audienceOutsiders ?? 0)));
+    }
+    case 'leadCoordinator': return (e.leadCoordinatorId && nameMap.get(e.leadCoordinatorId)) || '';
+    case 'isSponsored': return e.isSponsored ? 'Yes' : 'No';
+    case 'sponsorAmount': return e.sponsorAmount == null ? '' : String(e.sponsorAmount);
     case 'startDate': return fmtDate(e.startDate);
     case 'endDate': return fmtDate(e.endDate);
     case 'coordinators':
@@ -293,7 +413,7 @@ function cellValue(e: any, key: string, nameMap: Map<string, string>): string {
       }
       return (e.coordinators ?? []).join(', ');
     case 'resourcePersons': return (e.resourcePersons ?? []).join(', ');
-    case 'brochureUrl': case 'posterUrl': return e[key] ?? '';
+    case 'brochureUrl': case 'posterUrl': case 'collabDocUrl': case 'sponsorLetterUrl': return e[key] ?? '';
     case 'hasCollaboration': return e.hasCollaboration ? 'Yes' : 'No';
     case 'audienceInternal': case 'audienceOutsiders': case 'studentCount': return e[key] == null ? '' : String(e[key]);
     default: return e[key] ?? '';
@@ -306,7 +426,7 @@ async function loadReport(req: Request) {
     include: EVENT_INCLUDE,
     orderBy: EVENT_ORDER,
   });
-  const coordIds = [...new Set(events.flatMap((e) => e.coordinatorIds))];
+  const coordIds = [...new Set(events.flatMap((e) => [...e.coordinatorIds, ...(e.leadCoordinatorId ? [e.leadCoordinatorId] : [])]))];
   const nameMap = new Map<string, string>();
   if (coordIds.length) {
     const users = await prisma.user.findMany({ where: { id: { in: coordIds } }, select: { id: true, name: true } });

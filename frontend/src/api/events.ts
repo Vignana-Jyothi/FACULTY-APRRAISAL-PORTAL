@@ -1,6 +1,6 @@
 import api from './client';
 
-export interface EventFilters { type?: string; scope?: string; dept?: string }
+export interface EventFilters { type?: string; scope?: string; dept?: string; q?: string; year?: string }
 export interface EventReportParams extends EventFilters { fields?: string }
 
 export const eventApi = {

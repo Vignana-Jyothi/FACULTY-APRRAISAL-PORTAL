@@ -290,8 +290,15 @@ enum DeptEventType {
 enum DeptEventScope {
   INTERNATIONAL
   NATIONAL
-  INTER_COLLEGE
-  INTRA_COLLEGE
+  INSTITUTIONAL
+  DEPARTMENTAL
+}
+
+enum EventSupportType {
+  FINANCIAL
+  TECHNICAL
+  INFRASTRUCTURE
+  OTHER
 }
 
 enum EventCollabType {
@@ -330,6 +337,20 @@ model DeptEvent {
   collabType        EventCollabType?
   collaboratorName  String?
   sponsorship       String?
+  collabDepartment         String?
+  collabContactName        String?
+  collabContactDesignation String?
+  collabNature             String?
+  collabDetails            String?
+  collabDocUrl             String?
+  isSponsored        Boolean          @default(false)
+  sponsorOrg         String?
+  sponsorAmount      Float?
+  sponsorType        EventSupportType?
+  sponsorDetails     String?
+  sponsorLetterUrl   String?
+  leadCoordinatorId  String?
+  dayWiseReports     Json?
   scheduleFileUrl   String?
   photoUrls         String[]         @default([])
   outcomes          String?
