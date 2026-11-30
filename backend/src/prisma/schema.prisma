@@ -292,6 +292,13 @@ enum DeptEventScope {
   NATIONAL
   INSTITUTIONAL
   DEPARTMENTAL
+  // Legacy values, kept permanently so the prod boot `prisma db push` stays
+  // purely additive (it runs without --accept-data-loss and would otherwise
+  // refuse to drop these and abort the deploy). Old rows still read and
+  // display; editing one upgrades its scope to INSTITUTIONAL/DEPARTMENTAL.
+  // Only ever dropped later, by hand, via DEPLOYMENT.md §11.
+  INTER_COLLEGE
+  INTRA_COLLEGE
 }
 
 enum EventSupportType {

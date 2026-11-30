@@ -28,6 +28,18 @@ const SCOPE_LABELS: Record<string, string> = {
   INSTITUTIONAL: 'Institutional',
   DEPARTMENTAL: 'Departmental',
 };
+// Legacy scopes from before the rename. New events never use them (not in the
+// dropdowns), but old rows still carry them: map legacy -> new so editing an
+// old event upgrades it on save, and label them for display.
+const LEGACY_SCOPE_MAP: Record<string, string> = {
+  INTER_COLLEGE: 'INSTITUTIONAL',
+  INTRA_COLLEGE: 'DEPARTMENTAL',
+};
+const ALL_SCOPE_LABELS: Record<string, string> = {
+  ...SCOPE_LABELS,
+  INTER_COLLEGE: 'Institutional',
+  INTRA_COLLEGE: 'Departmental',
+};
 const SUPPORT_LABELS: Record<string, string> = {
   FINANCIAL: 'Financial',
   TECHNICAL: 'Technical',
@@ -252,7 +264,7 @@ export default function EventsPage() {
       eventName: ev.eventName ?? '',
       type: ev.type ?? '',
       typeOther: ev.typeOther ?? '',
-      scope: ev.scope ?? '',
+      scope: LEGACY_SCOPE_MAP[ev.scope] ?? ev.scope ?? '',
       startDate: ev.startDate ? ev.startDate.slice(0, 10) : '',
       endDate: ev.endDate ? ev.endDate.slice(0, 10) : '',
       description: ev.description ?? '',
@@ -510,7 +522,7 @@ export default function EventsPage() {
               <tr key={ev.id} className={i % 2 === 1 ? 'bg-surface-muted/50' : ''}>
                 <td className="px-4 py-2.5 font-medium text-ink-primary">{ev.eventName}</td>
                 <td className="px-4 py-2.5 text-ink-muted">{ev.type === 'OTHER' ? (ev.typeOther || 'Other') : (TYPE_LABELS[ev.type] ?? ev.type)}</td>
-                <td className="px-4 py-2.5 text-ink-muted">{ev.scope ? SCOPE_LABELS[ev.scope] ?? ev.scope : '—'}</td>
+                <td className="px-4 py-2.5 text-ink-muted">{ev.scope ? ALL_SCOPE_LABELS[ev.scope] ?? ev.scope : '—'}</td>
                 <td className="px-4 py-2.5 text-ink-muted whitespace-nowrap">{fmtDate(ev.startDate)}{ev.endDate ? ` – ${fmtDate(ev.endDate)}` : ''}</td>
                 <td className="px-4 py-2.5 text-ink-muted">{ev.venue || '—'}</td>
                 {isCampus && <td className="px-4 py-2.5 text-ink-muted">{ev.department?.code ?? '—'}</td>}
