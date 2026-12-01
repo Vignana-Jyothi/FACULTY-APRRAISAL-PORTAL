@@ -889,8 +889,18 @@ export async function exportProjectsExcel(req: Request, res: Response) {
     return [
       r.title ?? '', r.fundingAgency ?? '', r.amountLakhs ?? '',
       PROJECT_STATUS_LABEL[r.status as string] ?? r.status ?? '',
-      r.durationPeriod ?? '', fmtDate(r.dateOfApplication), fmtDate(r.dateOfGrant), r.investigators ?? '',
+      r.durationPeriod ?? '', fmtDate(r.dateOfApplication), fmtDate(r.dateOfGrant),
     ];
+  };
+
+  // Investigators are derived from who filed the title and the role each chose —
+  // never a free-text box. PI(s) and Co-PI(s) listed by their account names.
+  const byRole = (members: TitleMember[], role: string) =>
+    uniq(members.filter((m) => m.row.role === role).map((m) => m.user.name));
+  const investigatorsCell = (members: TitleMember[]) => {
+    const pi = byRole(members, 'PI');
+    const co = byRole(members, 'Co-PI');
+    return [pi.length ? `PI: ${pi.join(', ')}` : '', co.length ? `Co-PI: ${co.join(', ')}` : ''].filter(Boolean).join('; ');
   };
 
   const rows = loaded.groups.map((g) => {
@@ -900,12 +910,12 @@ export async function exportProjectsExcel(req: Request, res: Response) {
     const collab = uniq(g.members.filter((m) => m.row.role === 'Co-PI').map(nameOf)).filter((d) => !piDepts.includes(d));
     const multi = new Set(g.members.map((m) => m.user.id)).size > 1;
     const faculty = facultyCell(g.members, (m) => branchLabel(m, multi, loaded.deptCodes));
-    return [...c, piDepts.join('; '), collab.join('; '), faculty];
+    return [...c, investigatorsCell(g.members), piDepts.join('; '), collab.join('; '), faculty];
   });
 
   const headers = [
     'Title', 'Funding Agency', 'Amount (Lakhs)', 'Status', 'Duration', 'Date of Application', 'Date of Grant',
-    'Investigators (as filed)', 'PI Department', 'Collaborative Departments', 'VNRVJIET Faculty',
+    'Investigators', 'PI Department', 'Collaborative Departments', 'VNRVJIET Faculty',
   ];
   const cols = [40, 24, 14, 12, 14, 16, 14, 30, 30, 30, 55];
   return sendResearchSheet(res, headers, rows, cols, 'Projects', 'projects', loaded.dept?.code, loaded.yearLabel);
@@ -1254,8 +1264,7 @@ async function computeAnalyticsDetail(
         const d = r.status === 'APPLIED' ? r.dateOfApplication : (r.dateOfGrant ?? r.dateOfApplication);
         if (!inRange(d)) continue;
         items.push({
-          ...base, title: r.title ?? '', investigators: r.investigators ?? '', piDepartments: r.piDepartments ?? '',
-          collaborativeDepartments: r.collaborativeDepartments ?? '', fundingAgency: r.fundingAgency ?? '', amountLakhs: r.amountLakhs ?? 0,
+          ...base, title: r.title ?? '', fundingAgency: r.fundingAgency ?? '', amountLakhs: r.amountLakhs ?? 0,
           role: r.role ?? '', status: titleCase(r.status), durationPeriod: r.durationPeriod ?? '',
           dateOfApplication: fmt(r.dateOfApplication), dateOfGrant: fmt(r.dateOfGrant), date: fmt(d), _date: d,
         });
@@ -1370,6 +1379,10 @@ export async function exportAnalyticsDetailExcel(req: Request, res: Response) {
       const pi = distinct(items.filter((i) => i.role === 'PI').map((i) => i.department));
       g.piDepartment = pi.join('; ');
       g.collaborativeDepartments = distinct(items.filter((i) => i.role === 'Co-PI').map((i) => i.department)).filter((x) => !pi.includes(x)).join('; ');
+      // Investigators derived from who filed the title and the role each chose.
+      const piNames = distinct(items.filter((i) => i.role === 'PI').map((i) => i.faculty));
+      const coNames = distinct(items.filter((i) => i.role === 'Co-PI').map((i) => i.faculty));
+      g.investigators = [piNames.length ? `PI: ${piNames.join(', ')}` : '', coNames.length ? `Co-PI: ${coNames.join(', ')}` : ''].filter(Boolean).join('; ');
     }
     return g;
   });
