@@ -382,23 +382,24 @@ export function renderAppraisalHtml(sub: any, score: any, review: any | null): s
       g.groupName, g.size, g.outcome || 'No outcome given', outcomeRowScore(g.groupName, g.outcome).score, proofCell(g.proofFile),
     ])
   )}
+  ${/* 2.9 and 2.10 carry no proof — they score on the stated Outcome alone. */ ''}
   ${listTable('2.9 Interaction / Association with Institutes and Industry Linkage',
-    ['Institute / Industry', 'Name', 'Associated Person', 'Outcome', 'Score', 'Proof'],
+    ['Institute / Industry', 'Name', 'Associated Person', 'Outcome', 'Score'],
     [
       ...(sub.cat2Linkages ?? []).map((l: any) => [
         'Institute', l.instituteName, l.contactPerson, l.outcome || 'No outcome given',
-        outcomeRowScore(l.instituteName, l.outcome).score, proofCell(l.proofFile),
+        outcomeRowScore(l.instituteName, l.outcome).score,
       ]),
       ...(sub.cat2IndustryLinkages ?? []).map((l: any) => [
         'Industry', l.industryName, l.contactPerson, l.outcome || 'No outcome given',
-        outcomeRowScore(l.industryName, l.outcome).score, proofCell(l.proofFile),
+        outcomeRowScore(l.industryName, l.outcome).score,
       ]),
     ]
   )}
   ${listTable('2.10 Initiation / Motivation / Guidance towards Innovation / Start-ups',
-    ['Name of the Group', 'Activity', 'Outcome', 'Score', 'Proof'],
+    ['Name of the Group', 'Activity', 'Outcome', 'Score'],
     (sub.cat2Startups ?? []).map((x: any) => [
-      x.groupName, x.activity, x.outcome || 'No outcome given', outcomeRowScore(x.groupName, x.outcome).score, proofCell(x.proofFile),
+      x.groupName, x.activity, x.outcome || 'No outcome given', outcomeRowScore(x.groupName, x.outcome).score,
     ])
   )}
 

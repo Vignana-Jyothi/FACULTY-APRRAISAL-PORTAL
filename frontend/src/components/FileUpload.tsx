@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Upload, FileText, X, Eye, Loader2, Link as LinkIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Upload, FileText, X, Eye, Loader2, Link as LinkIcon, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { uploadApi } from '../api/uploads';
 
@@ -12,6 +12,8 @@ interface Props {
 }
 
 const DEFAULT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp';
+
+type UploadError = { title: string; detail: string; hint?: string };
 
 function isExternal(url: string): boolean {
   return /^https?:\/\//i.test(url) && !url.includes('/uploads/');
@@ -33,19 +35,22 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
   const [linkMode, setLinkMode] = useState(false);
   const [link, setLink] = useState('');
   const [maxMb, setMaxMb] = useState<number | null>(null);
+  const [err, setErr] = useState<UploadError | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { uploadApi.limits().then((l) => setMaxMb(l.maxMb)).catch(() => {}); }, []);
 
   // Human-readable accepted formats from the accept list (".pdf,.jpg" -> "PDF, JPG").
   const formats = [...new Set(accept.split(',').map((s) => s.trim().replace(/^\./, '').toUpperCase()).filter(Boolean))].join(', ');
+  const formatHint = `Allowed: ${formats}${maxMb ? ` · up to ${maxMb} MB` : ''}. For a bigger or different file, use “Link” to paste a share link (Google Drive…) instead.`;
 
   const saveLink = () => {
     const url = link.trim();
     if (!/^https?:\/\//i.test(url)) {
-      toast.error('Enter a valid link (https://…)');
+      setErr({ title: 'That link does not look right', detail: 'A link must start with http:// or https://', hint: 'Paste the full share URL (e.g. a Google Drive link).' });
       return;
     }
+    setErr(null);
     onChange(url);
     setLink('');
     setLinkMode(false);
@@ -53,16 +58,18 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
   };
 
   const onPick = async (file: File) => {
+    setErr(null);
     // Check the size before uploading. The server enforces this too, but there
     // is no reason to push 40 MB up the wire only to be refused at the far end.
     // Links are exempt — they never pass through the upload path at all.
     try {
       const { maxBytes, maxMb } = await uploadApi.limits();
       if (file.size > maxBytes) {
-        toast.error(
-          `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB — the limit is ${maxMb} MB. ` +
-          'Upload a smaller file, or use Link to point at it instead.'
-        );
+        setErr({
+          title: 'This file is too large to upload',
+          detail: `“${file.name}” is ${(file.size / 1024 / 1024).toFixed(1)} MB — the limit is ${maxMb} MB.`,
+          hint: 'Compress or split the file, or use “Link” to point at it instead.',
+        });
         if (inputRef.current) inputRef.current.value = '';
         return;
       }
@@ -77,7 +84,12 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
       onChange(res.url);
       toast.success('Proof uploaded');
     } catch (e: any) {
-      toast.error(e?.response?.data?.error ?? 'Upload failed');
+      const server = e?.response?.data?.error as string | undefined;
+      setErr({
+        title: 'Proof could not be uploaded',
+        detail: server ?? 'The upload did not go through. The file may be the wrong type, too large, or the connection dropped.',
+        hint: formatHint,
+      });
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -86,6 +98,7 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
 
   const remove = async () => {
     const url = value;
+    setErr(null);
     onChange(null);
     if (url) uploadApi.deleteProof(url).catch(() => {}); // best-effort
   };
@@ -94,6 +107,7 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
   // authenticated route (not a direct URL).
   const openProof = async () => {
     if (!value) return;
+    setErr(null);
     if (isExternal(value)) {
       window.open(value, '_blank', 'noopener,noreferrer');
       return;
@@ -103,28 +117,58 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
       window.open(objectUrl, '_blank', 'noopener,noreferrer');
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     } catch (e: any) {
-      toast.error(e?.response?.status === 403 ? 'Not authorized to view this file' : 'Could not open file');
+      const status = e?.response?.status;
+      setErr(
+        status === 403
+          ? { title: 'You can’t open this proof', detail: 'This file belongs to another faculty member and you are not authorised to view it.', hint: 'Only the uploader, their department HoD/reviewer and the principal can open it.' }
+          : status === 404
+            ? { title: 'This proof is missing', detail: 'The file is no longer on the server, though the appraisal still points at it.', hint: 'Remove it and upload the proof again, or paste a link to it.' }
+            : { title: 'Could not open this proof', detail: 'The server did not return the file. This is usually a temporary problem.', hint: 'Try again in a moment; if it keeps failing, re-upload the proof.' }
+      );
     }
   };
 
-  // Read-only: just a view link (or dash)
-  if (readOnly) {
-    if (!value) return <span className="text-xs text-ink-subtle">—</span>;
-    return (
-      <button type="button" onClick={openProof}
-         className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline">
-        <Eye size={11} /> View proof
+  // A prominent, dismissable card that explains exactly why an upload or a view
+  // failed — deliberately not a toast, so the reason stays on screen.
+  const errorCard = err ? (
+    <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 p-3 text-red-800">
+      <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-500" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold leading-snug">{err.title}</p>
+        <p className="mt-0.5 text-xs leading-snug">{err.detail}</p>
+        {err.hint && <p className="mt-1 text-[11px] leading-snug text-red-700">{err.hint}</p>}
+      </div>
+      <button type="button" onClick={() => setErr(null)} className="shrink-0 text-red-500 hover:text-red-700" title="Dismiss">
+        <X size={14} />
       </button>
+    </div>
+  ) : null;
+
+  // Read-only: just a view link (or dash) — but a failed view still gets the card.
+  if (readOnly) {
+    return (
+      <div className="space-y-2">
+        {errorCard}
+        {!value ? (
+          <span className="text-xs text-ink-subtle">—</span>
+        ) : (
+          <button type="button" onClick={openProof}
+            className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline">
+            <Eye size={11} /> View proof
+          </button>
+        )}
+      </div>
     );
   }
 
-  // Uploaded state
+  // Interactive body — one of: uploaded / uploading / link-paste / empty.
+  let body: ReactNode;
   if (value && !uploading) {
-    return (
+    body = (
       <div className="flex items-center gap-2 text-xs">
         <FileText size={13} className="text-primary-600 shrink-0" />
         <button type="button" onClick={openProof}
-           className="text-primary-600 hover:underline truncate max-w-[140px] text-left" title={fileName(value)}>
+          className="text-primary-600 hover:underline truncate max-w-[140px] text-left" title={fileName(value)}>
           {fileName(value)}
         </button>
         <button type="button" onClick={remove} className="text-danger-500 hover:text-red-700 shrink-0" title="Remove">
@@ -132,20 +176,14 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
         </button>
       </div>
     );
-  }
-
-  // Uploading
-  if (uploading) {
-    return (
+  } else if (uploading) {
+    body = (
       <div className="flex items-center gap-2 text-xs text-ink-muted">
         <Loader2 size={13} className="animate-spin" /> Uploading {pct}%
       </div>
     );
-  }
-
-  // Link-paste mode (e.g. Google Drive share link)
-  if (linkMode) {
-    return (
+  } else if (linkMode) {
+    body = (
       <div className="flex items-center gap-1.5">
         <input
           autoFocus
@@ -160,37 +198,43 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
         <button type="button" onClick={() => { setLinkMode(false); setLink(''); }} className="text-xs text-ink-muted hover:underline">Cancel</button>
       </div>
     );
+  } else {
+    body = (
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 text-xs border border-surface-border rounded px-2.5 py-1 text-ink-secondary hover:bg-surface-muted hover:border-primary-300"
+          >
+            <Upload size={12} /> {label ?? 'Upload proof'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setLinkMode(true)}
+            className="inline-flex items-center gap-1.5 text-xs border border-surface-border rounded px-2.5 py-1 text-ink-secondary hover:bg-surface-muted hover:border-primary-300"
+          >
+            <LinkIcon size={12} /> Link
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); }}
+          />
+        </div>
+        <p className="text-[11px] text-ink-muted">
+          {formats}{maxMb ? ` · max ${maxMb} MB` : ''} — or paste a link for a larger file
+        </p>
+      </div>
+    );
   }
 
-  // Empty — upload button + paste-link option
   return (
-    <div className="flex flex-col gap-1">
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        className="inline-flex items-center gap-1.5 text-xs border border-surface-border rounded px-2.5 py-1 text-ink-secondary hover:bg-surface-muted hover:border-primary-300"
-      >
-        <Upload size={12} /> {label ?? 'Upload proof'}
-      </button>
-      <button
-        type="button"
-        onClick={() => setLinkMode(true)}
-        className="inline-flex items-center gap-1.5 text-xs border border-surface-border rounded px-2.5 py-1 text-ink-secondary hover:bg-surface-muted hover:border-primary-300"
-      >
-        <LinkIcon size={12} /> Link
-      </button>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); }}
-      />
-    </div>
-      <p className="text-[11px] text-ink-muted">
-        {formats}{maxMb ? ` · max ${maxMb} MB` : ''} — or paste a link for a larger file
-      </p>
+    <div className="space-y-2">
+      {errorCard}
+      {body}
     </div>
   );
 }

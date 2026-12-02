@@ -1620,13 +1620,12 @@ export default function AppraisalEditPage() {
                   <div><label className={labelCls}>Institution Name</label><input {...register(`cat2Linkages.${i}.instituteName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Contact Person</label><input {...register(`cat2Linkages.${i}.contactPerson`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2Linkages.${i}.outcome`)} className={inputCls} /></div>
-                  {proofField(`cat2Linkages.${i}.proofFile`)}
                   <button type="button" onClick={() => linkages.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.instituteName, row.outcome)} />
                 </div>
                 );
               })}
-              {addRowBtn('Add Institution Collaboration', () => linkages.append({ instituteName: '', contactPerson: '', outcome: '', proofFile: '' }))}
+              {addRowBtn('Add Institution Collaboration', () => linkages.append({ instituteName: '', contactPerson: '', outcome: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1646,13 +1645,12 @@ export default function AppraisalEditPage() {
                   <div><label className={labelCls}>Industry Name</label><input {...register(`cat2IndustryLinkages.${i}.industryName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Contact Person</label><input {...register(`cat2IndustryLinkages.${i}.contactPerson`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2IndustryLinkages.${i}.outcome`)} className={inputCls} /></div>
-                  {proofField(`cat2IndustryLinkages.${i}.proofFile`)}
                   <button type="button" onClick={() => industryLinkages.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.industryName, row.outcome)} />
                 </div>
                 );
               })}
-              {addRowBtn('Add Industry Linkage', () => industryLinkages.append({ industryName: '', contactPerson: '', outcome: '', proofFile: '' }))}
+              {addRowBtn('Add Industry Linkage', () => industryLinkages.append({ industryName: '', contactPerson: '', outcome: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1668,13 +1666,12 @@ export default function AppraisalEditPage() {
                   <div><label className={labelCls}>Group Name</label><input {...register(`cat2Startups.${i}.groupName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Activity</label><input {...register(`cat2Startups.${i}.activity`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2Startups.${i}.outcome`)} className={inputCls} /></div>
-                  {proofField(`cat2Startups.${i}.proofFile`)}
                   <button type="button" onClick={() => startups.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.groupName, row.outcome)} />
                 </div>
                 );
               })}
-              {addRowBtn('Add Startup', () => startups.append({ groupName: '', activity: '', outcome: '', proofFile: '' }))}
+              {addRowBtn('Add Startup', () => startups.append({ groupName: '', activity: '', outcome: '' }))}
             </details>
           </div>
         )}

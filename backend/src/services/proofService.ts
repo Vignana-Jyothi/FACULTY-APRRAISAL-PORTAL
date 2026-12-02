@@ -27,9 +27,9 @@ export const PROOF_SOURCES: Source[] = [
   { key: 'cat2Consultancy', section: '2.6 Consultancy', title: (r) => r.name, fields: [['proofFile', 'Proof']] },
   { key: 'cat2Guidance', section: '2.7 Research Guidance', title: (r) => r.studentName || r.thesisTitle, fields: [['proofFile', 'Proof']] },
   { key: 'cat2ResearchGroups', section: '2.8 Research Groups', title: (r) => r.groupName, fields: [['proofFile', 'Proof']] },
-  { key: 'cat2Linkages', section: '2.9 Institute Linkages', title: (r) => r.instituteName, fields: [['proofFile', 'Proof']] },
-  { key: 'cat2IndustryLinkages', section: '2.9 Industry Linkage', title: (r) => r.industryName, fields: [['proofFile', 'Proof']] },
-  { key: 'cat2Startups', section: '2.10 Innovation / Start-ups', title: (r) => r.groupName, fields: [['proofFile', 'Proof']] },
+  // 2.9 (institute + industry linkages) and 2.10 (innovation / start-ups) no
+  // longer carry a proof — they score on a stated Outcome alone, so they are
+  // deliberately absent from this catalog and never reach proof verification.
   { key: 'cat3AdvQual', section: '3.1 Status of Ph.D.', title: () => 'Status of Ph.D.', fields: [['proofFile', 'Proof']] },
   { key: 'cat3Organised', section: '3.2 Organised Programs', title: (r) => r.title, fields: [['proofFile', 'Proof']] },
   // Conferences Attended is a local addition with no PDF number, so it carries
