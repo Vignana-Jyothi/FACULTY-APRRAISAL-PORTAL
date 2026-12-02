@@ -28,6 +28,8 @@ import DeptReportsPage from './pages/reviewer/DeptReportsPage';
 import AnalyticsPage from './pages/reviewer/AnalyticsPage';
 import AnalyticsDetailPage from './pages/reviewer/AnalyticsDetailPage';
 import DeptReviewersPage from './pages/reviewer/DeptReviewersPage';
+import ProofAssignmentsPage from './pages/reviewer/ProofAssignmentsPage';
+import MyProofsPage from './pages/reviewer/MyProofsPage';
 import DeptFeedbackPage from './pages/reviewer/DeptFeedbackPage';
 import RedListPage from './pages/reviewer/RedListPage';
 import TrackingPage from './pages/reviewer/TrackingPage';
@@ -94,6 +96,12 @@ export default function App() {
         <Route path="/department/reviewers" element={
           <ProtectedRoute roles={['HOD']}><DeptReviewersPage /></ProtectedRoute>
         } />
+        <Route path="/department/proof-assignments" element={
+          <ProtectedRoute roles={['HOD']}><ProofAssignmentsPage /></ProtectedRoute>
+        } />
+        <Route path="/my-proofs" element={
+          <ProtectedRoute roles={['REVIEWER']}><MyProofsPage /></ProtectedRoute>
+        } />
         {/* HoD-only: the feedback they've issued, searchable by faculty. */}
         <Route path="/department/feedback" element={
           <ProtectedRoute roles={['HOD']}><DeptFeedbackPage /></ProtectedRoute>
@@ -124,9 +132,10 @@ export default function App() {
         <Route path="/reports/department" element={
           <ProtectedRoute roles={DEPT_REPORTS}><DeptReportsPage /></ProtectedRoute>
         } />
-        {/* Analytics dashboard — HoD (own dept), dean/principal (campus). */}
+        {/* Analytics dashboard — HoD (own dept), dean/principal (campus); a
+            department reviewer sees it narrowed to their assigned proof types. */}
         <Route path="/analytics" element={
-          <ProtectedRoute roles={DEPT_REPORTS}><AnalyticsPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD', 'DEAN', 'PRINCIPAL', 'REVIEWER']}><AnalyticsPage /></ProtectedRoute>
         } />
         {/* Analytics drill-downs: date + status filtered publications/patents/projects. */}
         <Route path="/analytics/:type" element={

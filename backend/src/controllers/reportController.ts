@@ -21,6 +21,7 @@ import { TRACKING_INCLUDE } from '../services/trackingService';
 import { AuthUser } from '../middleware/auth';
 import { csvSafe } from '../utils/csvSafe';
 import { CONFIG, deptIdsFor, hasAnyRole } from '../utils/roles';
+import { typeForSectionLabel, type ProofType } from '../utils/proofTypes';
 import {
   canSeeReviewerAssessment,
   seesReviewerAssessmentEverywhere,
@@ -65,7 +66,10 @@ const analyticsVKey = (section: string, title: string | null | undefined) =>
 // getCriteriaReport applies the same set.
 function reportUserWhere(user: AuthUser, deptFilter?: string) {
   if (hasAnyRole(user, CONFIG)) return deptFilter ? { departmentId: deptFilter } : {};
-  return { departmentId: { in: deptIdsFor(user, [RoleType.HOD]) } };
+  // HoD and department reviewer are both scoped to their own department. A
+  // reviewer only reaches the analytics routes (the other reports stay HoD+),
+  // where the result is further narrowed to the proof types assigned to them.
+  return { departmentId: { in: deptIdsFor(user, [RoleType.HOD, RoleType.REVIEWER]) } };
 }
 
 export async function getDeptReport(req: Request, res: Response) {
@@ -927,8 +931,27 @@ export async function exportProjectsExcel(req: Request, res: Response) {
 // Publications count only PUBLISHED/INDEXED papers (a legacy row with no status but
 // a real index still counts). Books / book chapters have no status, so they count
 // as published. Patents and projects count every recorded row.
+// A reviewer sees analytics only for the proof types assigned to them; the HoD,
+// dean and principal are unrestricted (typeScope null). Pure-reviewer detection
+// + their held types below.
+function isPureReviewer(user: AuthUser): boolean {
+  return hasAnyRole(user, [RoleType.REVIEWER]) && !hasAnyRole(user, [RoleType.HOD, ...CONFIG]);
+}
+async function reviewerHeldTypes(userId: string): Promise<Set<ProofType>> {
+  const a = await prisma.proofAssignment.findMany({ where: { reviewerId: userId }, select: { submissionId: true, url: true } });
+  if (!a.length) return new Set();
+  const v = await prisma.proofVerification.findMany({
+    where: { OR: a.map((x) => ({ submissionId: x.submissionId, url: x.url })) },
+    select: { section: true },
+  });
+  const s = new Set<ProofType>();
+  for (const row of v) { const t = typeForSectionLabel(row.section); if (t) s.add(t); }
+  return s;
+}
+
 async function computeAnalytics(
   user: AuthUser, deptParam: string | undefined, yq: string | undefined,
+  typeScope?: Set<ProofType> | null,
 ): Promise<{ ok: false; status: number; error: string } | { ok: true; data: any }> {
   const userWhere = reportUserWhere(user, deptParam);
   const scope = hasAnyRole(user, CONFIG) ? 'campus' : 'department';
@@ -1061,13 +1084,57 @@ async function computeAnalytics(
   // Every faculty, most publications first — the frontend compares them all.
   const facultyList = [...facultyMap.values()].filter((f) => f.publications > 0).sort((a, b) => b.publications - a.publications);
 
-  return { ok: true, data: { scope, year, totals, byDepartment, publicationTypes, indexBreakdown, patentStatus, quartileBreakdown, facultyList } };
+  // Narrow to the reviewer's assigned proof types. Null (HoD/dean/principal)
+  // passes everything through; a type the reviewer does not hold is blanked.
+  const hasPub = !typeScope || typeScope.has('PUBLICATION');
+  const hasPat = !typeScope || typeScope.has('PATENT');
+  const hasProj = !typeScope || typeScope.has('PROJECT');
+  const scopedTotals = {
+    faculty: totals.faculty,
+    journals: hasPub ? totals.journals : 0,
+    conferences: hasPub ? totals.conferences : 0,
+    bookChapters: hasPub ? totals.bookChapters : 0,
+    confBookChapters: hasPub ? totals.confBookChapters : 0,
+    books: hasPub ? totals.books : 0,
+    publications: hasPub ? totals.publications : 0,
+    patents: hasPat ? totals.patents : 0,
+    projects: hasProj ? totals.projects : 0,
+  };
+  const scopedByDept = byDepartment.map((d) => ({
+    ...d,
+    publications: hasPub ? d.publications : 0,
+    journals: hasPub ? d.journals : 0,
+    conferences: hasPub ? d.conferences : 0,
+    patents: hasPat ? d.patents : 0,
+    projects: hasProj ? d.projects : 0,
+  }));
+  const scopedFaculty = facultyList.map((f) => ({
+    ...f,
+    publications: hasPub ? f.publications : 0,
+    patents: hasPat ? f.patents : 0,
+    projects: hasProj ? f.projects : 0,
+  }));
+
+  return {
+    ok: true,
+    data: {
+      scope, year, totals: scopedTotals, byDepartment: scopedByDept,
+      publicationTypes: hasPub ? publicationTypes : [],
+      indexBreakdown: hasPub ? indexBreakdown : [],
+      patentStatus: hasPat ? patentStatus : [],
+      quartileBreakdown: hasPub ? quartileBreakdown : [],
+      facultyList: scopedFaculty,
+      // So the UI can show which types this viewer is scoped to (null = all).
+      typeScope: typeScope ? [...typeScope] : null,
+    },
+  };
 }
 
 export async function getAnalytics(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
-  const r = await computeAnalytics(req.user!, deptParam, yq);
+  const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope);
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   return res.json(r.data);
 }
@@ -1077,7 +1144,8 @@ export async function getAnalytics(req: Request, res: Response) {
 export async function exportAnalyticsExcel(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
-  const r = await computeAnalytics(req.user!, deptParam, yq);
+  const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope);
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   const d = r.data;
   const t = d.totals;

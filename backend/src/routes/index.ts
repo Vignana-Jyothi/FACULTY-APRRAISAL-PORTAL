@@ -38,6 +38,7 @@ import * as tracking from '../controllers/trackingController';
 import * as feedback from '../controllers/feedbackController';
 import * as oversight from '../controllers/oversightController';
 import * as deptReviewer from '../controllers/deptReviewerController';
+import * as proofAssign from '../controllers/proofAssignmentController';
 import * as event from '../controllers/eventController';
 import type { Request, Response, NextFunction } from 'express';
 import multer from 'multer';
@@ -103,6 +104,16 @@ router.delete('/admin/users/:id/roles/:roleId', authenticate, roleGuard(ROLE_ASS
 router.get('/department/reviewers', authenticate, roleGuard([RoleType.HOD]), deptReviewer.listDeptReviewers);
 router.post('/department/reviewers', authenticate, roleGuard([RoleType.HOD]), deptReviewer.addDeptReviewer);
 router.delete('/department/reviewers/:userId', authenticate, roleGuard([RoleType.HOD]), deptReviewer.removeDeptReviewer);
+
+// Per-proof reviewer assignment. The board + assign/unassign are HoD-only; a
+// reviewer reads their own worklist.
+router.get('/proof-assignments', authenticate, roleGuard([RoleType.HOD]), proofAssign.getAssignmentBoard);
+router.post('/proof-assignments', authenticate, roleGuard([RoleType.HOD]), proofAssign.assignProofs);
+router.post('/proof-assignments/unassign', authenticate, roleGuard([RoleType.HOD]), proofAssign.unassignProofs);
+router.get('/proof-assignments/mine', authenticate, roleGuard([RoleType.REVIEWER]), proofAssign.myAssignedProofs);
+// Offline per-type backup ZIP (index workbook + uploaded proof files). HoD gets
+// the whole department's proofs of the type; a reviewer only their assigned.
+router.get('/proof-assignments/backup', authenticate, roleGuard([RoleType.HOD, RoleType.REVIEWER]), proofAssign.downloadBackup);
 router.get('/admin/users/bulk-import/template', authenticate, roleGuard(USER_MANAGE), user.bulkImportTemplate);
 router.post('/admin/users/bulk-import', authenticate, roleGuard(USER_MANAGE), user.bulkImportUsers);
 
@@ -265,10 +276,12 @@ router.get('/reports/iqac-excel', authenticate, roleGuard(DEPT_CONTENT_READ), re
 router.get('/reports/publications-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPublicationsExcel);
 router.get('/reports/patents-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPatentsExcel);
 router.get('/reports/projects-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportProjectsExcel);
-// Analytics dashboard: aggregated research output (HoD = own dept, dean/principal = campus).
-router.get('/reports/analytics', authenticate, roleGuard(DEPT_CONTENT_READ), report.getAnalytics);
+// Analytics dashboard: aggregated research output (HoD = own dept, dean/principal
+// = campus). A department REVIEWER is allowed too, narrowed inside the handler
+// to the proof types assigned to them.
+router.get('/reports/analytics', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.getAnalytics);
 // Analytics as a workbook (summary + by department / faculty / indexing / type).
-router.get('/reports/analytics-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportAnalyticsExcel);
+router.get('/reports/analytics-excel', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.exportAnalyticsExcel);
 // Analytics drill-down: one type (publications|patents|projects) filtered by date + status.
 router.get('/reports/analytics-detail', authenticate, roleGuard(DEPT_CONTENT_READ), report.getAnalyticsDetail);
 router.get('/reports/analytics-detail-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportAnalyticsDetailExcel);

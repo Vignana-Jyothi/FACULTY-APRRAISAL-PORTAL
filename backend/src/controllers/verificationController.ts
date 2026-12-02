@@ -9,6 +9,35 @@ import { syncProofVerifications, enumerateProofs, PROOF_INCLUDE, PROOF_SOURCES }
 import { enqueueEmail } from '../services/emailService';
 import { holdClearedKey, redlistEpisodeKey } from '../services/emailKeys';
 
+// The proof URLs this actor may touch on ONE submission, or null = unrestricted.
+// The HoD, principal and dean are never scoped — the HoD is supreme and sees
+// every proof in the department. A department REVIEWER is scoped to exactly the
+// proofs assigned to them on this submission (ProofAssignment), so a reviewer
+// with no assignment on a submission sees none of its proofs. The faculty owner
+// is handled by the caller's own view gate (canViewUserResource) — this helper
+// only narrows a reviewer, never the owner. Callers run the role/dept gate
+// first; this narrows within it, never widens.
+async function reviewerProofScope(
+  user: NonNullable<Request['user']>,
+  submissionId: string,
+  ownerDept: string | null,
+): Promise<Set<string> | null> {
+  if (hasAnyRole(user, SEES_ALL) || hasAnyRole(user, [RoleType.DEAN])) return null;
+  const isHodHere = user.roles.some(
+    (r) => r.role === RoleType.HOD && r.departmentId != null && r.departmentId === ownerDept,
+  );
+  if (isHodHere) return null;
+  const isReviewerHere = user.roles.some(
+    (r) => r.role === RoleType.REVIEWER && r.departmentId != null && r.departmentId === ownerDept,
+  );
+  if (!isReviewerHere) return null; // not a dept reviewer: the role gate already ruled
+  const rows = await prisma.proofAssignment.findMany({
+    where: { submissionId, reviewerId: user.id },
+    select: { url: true },
+  });
+  return new Set(rows.map((r) => r.url));
+}
+
 // How long a faculty has to replace a rejected proof before the daily job
 // voids the marks for that source and lets the appraisal move on. Calendar
 // days, from the first rejection on the submission.
@@ -79,6 +108,10 @@ export async function listProofs(req: Request, res: Response) {
   }
 
   const rows = await syncProofVerifications(sub.id);
+  // A reviewer sees only the proofs assigned to them on this submission; the
+  // HoD, principal, dean and the faculty owner see every proof.
+  const scope = await reviewerProofScope(req.user!, sub.id, sub.user.departmentId);
+  const visible = scope ? rows.filter((r) => scope.has(r.url)) : rows;
   return res.json({
     submission: {
       id: sub.id,
@@ -92,8 +125,8 @@ export async function listProofs(req: Request, res: Response) {
       year: sub.academicYear.label,
       faculty: { id: sub.user.id, name: sub.user.name, employeeCode: sub.user.employeeCode, department: sub.user.department },
     },
-    proofs: rows,
-    summary: summarize(rows),
+    proofs: visible,
+    summary: summarize(visible),
   });
 }
 
@@ -133,6 +166,13 @@ export async function verifyProof(req: Request, res: Response) {
     where: { submissionId_url: { submissionId: sub.id, url } },
   });
   if (!pv) return res.status(404).json({ error: 'Proof not found on this submission' });
+
+  // A reviewer may act only on proofs assigned to them. The HoD / principal /
+  // dean pass through (unrestricted).
+  const reviewScope = await reviewerProofScope(req.user!, sub.id, sub.user.departmentId);
+  if (reviewScope && !reviewScope.has(pv.url)) {
+    return res.status(403).json({ error: 'This proof is not assigned to you' });
+  }
 
   // Whether the faculty was already in a red-list episode before this action,
   // and the episode's stamp — kept stable across every rejection in the episode

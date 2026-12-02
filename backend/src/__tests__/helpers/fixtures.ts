@@ -158,6 +158,7 @@ export async function createFixture(tag: string): Promise<Fixture> {
         await prisma.finalReview.deleteMany({ where: { submissionId: { in: submissionIds } } });
         await prisma.feedback.deleteMany({ where: { submissionId: { in: submissionIds } } });
         await prisma.proofVerification.deleteMany({ where: { submissionId: { in: submissionIds } } });
+        await prisma.proofAssignment.deleteMany({ where: { submissionId: { in: submissionIds } } });
         await prisma.appraisalReview.deleteMany({ where: { submissionId: { in: submissionIds } } });
         await prisma.auditLog.deleteMany({ where: { entityId: { in: submissionIds } } });
         await prisma.appraisalSubmission.deleteMany({ where: { id: { in: submissionIds } } });
@@ -183,6 +184,9 @@ export async function createFixture(tag: string): Promise<Fixture> {
         if (roleIds.length) {
           await prisma.auditLog.deleteMany({ where: { entityType: 'UserRole', entityId: { in: roleIds } } });
         }
+        // Proof assignments where this user is the reviewer (FK to user, not
+        // cascade) — before the user, after roles.
+        await prisma.proofAssignment.deleteMany({ where: { reviewerId: u.id } });
         await prisma.userRole.deleteMany({ where: { userId: u.id } });
         await prisma.user.deleteMany({ where: { id: u.id } });
       }

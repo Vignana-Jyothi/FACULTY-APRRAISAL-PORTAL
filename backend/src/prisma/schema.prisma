@@ -243,6 +243,7 @@ model User {
   feedbacksIssued  Feedback[]          @relation("FeedbackIssuer")
   finalReviews     FinalReview[]       @relation("FinalReviewReviewer")
   createdEvents    DeptEvent[]         @relation("EventCreator")
+  proofAssignments ProofAssignment[]  @relation("ProofAssignmentReviewer")
 }
 
 // Proof/evidence file ownership — used to authorize downloads (prevents IDOR
@@ -383,6 +384,37 @@ model UserRole {
   department Department? @relation(fields: [departmentId], references: [id])
 
   @@unique([userId, role, departmentId])
+}
+
+// A single proof handed to a single reviewer by the HoD (owner, 2026-12-02).
+// The HoD hand-picks proofs from the department and assigns each to one
+// reviewer; that reviewer then sees and verifies ONLY the proofs assigned to
+// them. The proof is identified exactly as ProofVerification keys it —
+// (submissionId, url) — so one row here is one proof on one appraisal.
+//
+// NO OVERLAP: @@unique([submissionId, url]) makes a proof assignable to at
+// most one reviewer at a time; re-assigning to a second reviewer is refused.
+// An unassigned proof is reviewed by the HoD alone. The HoD, principal and
+// dean always see every proof regardless of assignment (the HoD is supreme).
+//
+// There is no fixed "category" of reviewer any more — access is per proof.
+// utils/proofTypes groups proofs into named types (patents, publications, …)
+// only for the bulk "assign all of this type" helper, the analytics scope and
+// the offline backup; it never gates access, the assignment row does.
+model ProofAssignment {
+  id           String   @id @default(uuid())
+  submissionId String
+  url          String
+  reviewerId   String
+  assignedBy   String
+  assignedAt   DateTime @default(now())
+
+  submission AppraisalSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewer   User                @relation("ProofAssignmentReviewer", fields: [reviewerId], references: [id])
+
+  @@unique([submissionId, url])
+  @@index([reviewerId])
+  @@index([submissionId])
 }
 
 model AcademicYear {
@@ -662,6 +694,7 @@ model AppraisalSubmission {
 
   review             AppraisalReview?
   proofVerifications ProofVerification[]
+  proofAssignments   ProofAssignment[]
   feedbacks          Feedback[]
   finalReviews       FinalReview[]
 

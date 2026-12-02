@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import {
   BarChart2, FileText, FilePen, BookOpen, User, Users, Settings, LayoutDashboard, Mail, Activity, Menu, X, Target, ShieldCheck, AlertTriangle, Gauge, CalendarClock, Gavel, UploadCloud,
-  MessageSquare, PieChart, CalendarDays,
+  MessageSquare, PieChart, CalendarDays, ClipboardList, ListChecks,
 } from 'lucide-react';
 import BrandHeader from './BrandHeader';
 import Footer from './Footer';
@@ -157,13 +157,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     add('/drafts', 'Drafts in Review', FilePen);
     add('/uploads', 'Uploads', UploadCloud);
     if (hasRole('HOD')) add('/department/reviewers', 'Reviewers', ShieldCheck);
+    if (hasRole('HOD')) add('/department/proof-assignments', 'Assign Proofs', ClipboardList);
+    if (hasRole('REVIEWER')) add('/my-proofs', 'My Proofs', ListChecks);
     if (hasRole('HOD')) add('/department/review-windows', 'Reminder Dates', CalendarClock);
     // A HoD can add and view faculty accounts in their own department.
     if (hasRole('HOD')) add('/admin/users', 'Users', Users);
     if (hasRole('HOD')) add('/reports/department', 'Reports', BarChart2);
     // The HoD's own feedback log — search a faculty, read the feedback issued.
     if (hasRole('HOD')) add('/department/feedback', 'Feedback', MessageSquare);
-    if (hasRole('HOD')) add('/analytics', 'Analytics', PieChart);
+    // Analytics: the HoD campus-dept view, or a reviewer's own-type view.
+    if (hasRole('HOD') || hasRole('REVIEWER')) add('/analytics', 'Analytics', PieChart);
   }
 
   // Scrutinizers work only through the final-review queue, so it is a standing

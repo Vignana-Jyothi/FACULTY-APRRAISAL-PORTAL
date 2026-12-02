@@ -109,12 +109,17 @@ export async function removeDeptReviewer(req: Request, res: Response) {
   });
   if (!role) return res.status(404).json({ error: 'This person is not a reviewer in your department' });
 
-  await prisma.userRole.update({ where: { id: role.id }, data: { isActive: false } });
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.id, action: 'ROLE_REVOKED', entityType: 'UserRole', entityId: role.id,
-      metadata: { role: RoleType.REVIEWER, departmentId: target.departmentId, by: 'HOD' },
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.userRole.update({ where: { id: role.id }, data: { isActive: false } });
+    // Standing a reviewer down drops every proof assigned to them, so those
+    // proofs fall back to the HoD and can be re-assigned to someone else.
+    await tx.proofAssignment.deleteMany({ where: { reviewerId: userId } });
+    await tx.auditLog.create({
+      data: {
+        userId: req.user!.id, action: 'ROLE_REVOKED', entityType: 'UserRole', entityId: role.id,
+        metadata: { role: RoleType.REVIEWER, departmentId: target.departmentId, by: 'HOD' },
+      },
+    });
   });
   return res.status(204).send();
 }
