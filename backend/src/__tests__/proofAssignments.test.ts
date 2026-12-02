@@ -4,9 +4,9 @@ import { RoleType } from '@prisma/client';
 import app from '../app';
 import { createFixture, type Fixture, type FixtureUser } from './helpers/fixtures';
 
-// Section-level reviewer assignment: the HoD assigns whole proof sections to
-// reviewers; a reviewer sees/verifies only proofs in their sections; a section
-// has one reviewer (assigning again reassigns); the HoD sees all; per-type
+// Group-level reviewer assignment: the HoD assigns whole proof GROUPS to
+// reviewers; a reviewer sees/verifies only proofs in their groups' sections; a
+// group has one reviewer (assigning again reassigns); the HoD sees all; per-type
 // offline backup. Owns its fixtures.
 
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -14,6 +14,8 @@ const JRNL = '/uploads/file/pa-journal.pdf';
 const PAT = '/uploads/file/pa-patent.pdf';
 const S_JRNL = '2.1-A Journals';
 const S_PAT = '2.4 Patents / IPR';
+const G_PUB = 'PUBLICATIONS';
+const G_PAT = 'PATENTS';
 
 let ready = false;
 let fixture: Fixture | null = null;
@@ -23,10 +25,10 @@ let r2: FixtureUser;
 let owner: FixtureUser;
 let subId = '';
 
-const assign = (reviewerId: string, sections: string[]) =>
-  request(app).post('/api/proof-assignments').set(bearer(hod.token)).send({ reviewerId, sections });
+const assign = (reviewerId: string, groups: string[]) =>
+  request(app).post('/api/proof-assignments').set(bearer(hod.token)).send({ reviewerId, groups });
 const board = async () => (await request(app).get('/api/proof-assignments').set(bearer(hod.token))).body;
-const sectionRow = (b: any, s: string) => b.sections.find((x: any) => x.section === s);
+const groupRow = (b: any, g: string) => b.groups.find((x: any) => x.group === g);
 
 beforeAll(async () => {
   try {
@@ -54,26 +56,31 @@ beforeAll(async () => {
 
 afterAll(async () => { await fixture?.destroy(); });
 
-describe('section-level reviewer assignment', () => {
-  it('board lists the generic sections, unassigned, with counts', async () => {
+describe('group-level reviewer assignment', () => {
+  it('board lists the five groups, unassigned, with counts', async () => {
     expect(ready).toBe(true);
     if (!ready) return;
     const res = await request(app).get('/api/proof-assignments').set(bearer(hod.token));
     expect(res.status).toBe(200);
-    const j = sectionRow(res.body, S_JRNL);
-    const p = sectionRow(res.body, S_PAT);
-    expect(j.assignedReviewerId).toBeNull();
-    expect(p.assignedReviewerId).toBeNull();
-    expect(j.proofCount).toBeGreaterThanOrEqual(1);
-    expect(p.proofCount).toBeGreaterThanOrEqual(1);
-    expect(p.type).toBe('PATENT');
+    expect(res.body.groups).toHaveLength(5);
+    const pub = groupRow(res.body, G_PUB);
+    const pat = groupRow(res.body, G_PAT);
+    expect(pub.assignedReviewerId).toBeNull();
+    expect(pat.assignedReviewerId).toBeNull();
+    expect(pub.proofCount).toBeGreaterThanOrEqual(1); // the journal falls under Publications
+    expect(pat.proofCount).toBeGreaterThanOrEqual(1);
+    expect(pat.type).toBe('PATENT');
+    // The HoD-only sections (e.g. Research Guidance) are never offered as groups.
+    expect(res.body.groups.map((g: any) => g.group).sort())
+      .toEqual(['CONSULTANCY', 'PARTICIPATION', 'PATENTS', 'PROJECTS', 'PUBLICATIONS']);
   });
 
-  it('assigns the patents section to R1', async () => {
+  it('assigns the patents group to R1', async () => {
     if (!ready) return;
-    const res = await assign(r1.id, [S_PAT]);
+    const res = await assign(r1.id, [G_PAT]);
     expect(res.status).toBe(201);
-    expect(res.body.assigned).toBe(1);
+    expect(res.body.assigned).toBe(1); // Patents expands to one section
+    expect(res.body.groups).toBe(1);
   });
 
   it('shows R1 only the patent proof', async () => {
@@ -84,7 +91,7 @@ describe('section-level reviewer assignment', () => {
     expect(res.body.proofs[0].section).toBe(S_PAT);
   });
 
-  it('forbids R1 from verifying a journal proof', async () => {
+  it('forbids R1 from verifying a journal proof (Publications, unassigned)', async () => {
     if (!ready) return;
     const res = await request(app).post(`/api/appraisals/${subId}/proofs/verify`)
       .set(bearer(r1.token)).send({ url: JRNL, status: 'VERIFIED' });
@@ -98,13 +105,13 @@ describe('section-level reviewer assignment', () => {
     expect(res.status).toBe(200);
   });
 
-  it('board now shows the patents section held by R1', async () => {
+  it('board now shows the patents group held by R1', async () => {
     if (!ready) return;
     const b = await board();
-    expect(sectionRow(b, S_PAT).assignedReviewerId).toBe(r1.id);
-    const unassigned = b.sections.filter((s: any) => !s.assignedReviewerId).map((s: any) => s.section);
-    expect(unassigned).not.toContain(S_PAT);
-    expect(unassigned).toContain(S_JRNL);
+    expect(groupRow(b, G_PAT).assignedReviewerId).toBe(r1.id);
+    const unassigned = b.groups.filter((g: any) => !g.assignedReviewerId).map((g: any) => g.group);
+    expect(unassigned).not.toContain(G_PAT);
+    expect(unassigned).toContain(G_PUB);
   });
 
   it('gives R1 a worklist of their section proofs', async () => {
@@ -132,9 +139,9 @@ describe('section-level reviewer assignment', () => {
     expect(no.status).toBe(403);
   });
 
-  it('reassigns the patents section from R1 to R2', async () => {
+  it('reassigns the patents group from R1 to R2', async () => {
     if (!ready) return;
-    const re = await assign(r2.id, [S_PAT]);
+    const re = await assign(r2.id, [G_PAT]);
     expect(re.status).toBe(201);
     const r2view = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r2.token));
     expect(r2view.body.proofs.map((p: any) => p.section)).toContain(S_PAT);
@@ -145,12 +152,12 @@ describe('section-level reviewer assignment', () => {
     expect(r1verify.status).toBe(403);
   });
 
-  it('unassigns the section, returning it to the pool', async () => {
+  it('unassigns the group, returning it to the pool', async () => {
     if (!ready) return;
-    const un = await request(app).post('/api/proof-assignments/unassign').set(bearer(hod.token)).send({ sections: [S_PAT] });
+    const un = await request(app).post('/api/proof-assignments/unassign').set(bearer(hod.token)).send({ groups: [G_PAT] });
     expect(un.status).toBe(200);
     expect(un.body.unassigned).toBe(1);
-    expect(sectionRow(await board(), S_PAT).assignedReviewerId).toBeNull();
+    expect(groupRow(await board(), G_PAT).assignedReviewerId).toBeNull();
   });
 
   it('HoD analytics shows both publications and patents', async () => {
@@ -167,7 +174,7 @@ describe('section-level reviewer assignment', () => {
 
   it('a patent-only reviewer sees patents analytics but no publications', async () => {
     if (!ready) return;
-    const a = await assign(r2.id, [S_PAT]);
+    const a = await assign(r2.id, [G_PAT]);
     expect(a.status).toBe(201);
     const res = await request(app).get('/api/reports/analytics').set(bearer(r2.token));
     expect(res.status).toBe(200);

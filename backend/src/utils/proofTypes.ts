@@ -99,12 +99,92 @@ export function allProofSections(): { section: string; type: ProofType | null }[
   return out;
 }
 
+/**
+ * Assignable proof GROUPS (owner, 2026-12-02). The HoD assigns reviewers ONLY
+ * these five groups; every other proof section (1.4, 1.5, 2.7, 2.8, 3.1, 3.2,
+ * 3.5, 3.6, 5.2 …) is HoD-only and never offered on the board. A group expands
+ * to the PROOF_SOURCES section labels it covers; assignment is still stored per
+ * section (ProofSectionAssignment), so one section = one reviewer and the
+ * reviewer scope in verificationController is unchanged. `type` is only the
+ * label/backup grouping; it never gates access.
+ */
+export const PROOF_GROUPS = [
+  {
+    group: 'PUBLICATIONS',
+    label: 'Publications',
+    detail: '2.1-A Journals · 2.1-B Conferences · 2.1-C Conference Book Chapters · 2.3 Book Chapters & Books',
+    type: 'PUBLICATION' as ProofType,
+    sections: ['2.1-A Journals', '2.1-B Conferences', '2.1-C Conference Book Chapters', '2.3 Book Chapters', '2.3 Books'],
+  },
+  {
+    group: 'PATENTS',
+    label: 'Patents / IPR',
+    detail: '2.4 Patents / IPR',
+    type: 'PATENT' as ProofType,
+    sections: ['2.4 Patents / IPR'],
+  },
+  {
+    group: 'PROJECTS',
+    label: 'Sponsored Projects',
+    detail: '2.5 Sponsored Projects',
+    type: 'PROJECT' as ProofType,
+    sections: ['2.5 Sponsored Projects'],
+  },
+  {
+    group: 'CONSULTANCY',
+    label: 'Consultancy',
+    detail: '2.6 Consultancy',
+    type: 'PROJECT' as ProofType,
+    sections: ['2.6 Consultancy'],
+  },
+  {
+    group: 'PARTICIPATION',
+    label: 'Faculty Participation',
+    detail: 'Conferences Attended · 3.3 Resource Person · 3.4 Editorial / Review Roles',
+    type: 'PARTICIPATION' as ProofType,
+    sections: ['Conferences Attended (Cat 3)', '3.3 Resource Person', '3.4 Editorial / Review Roles'],
+  },
+] as const;
+
+export type ProofGroupId = (typeof PROOF_GROUPS)[number]['group'];
+
+const GROUP_BY_ID = new Map<string, (typeof PROOF_GROUPS)[number]>(PROOF_GROUPS.map((g) => [g.group, g]));
+
+export function isProofGroupId(x: unknown): x is ProofGroupId {
+  return typeof x === 'string' && GROUP_BY_ID.has(x);
+}
+
+// The section labels one or more groups expand to (deduped, unknown ids dropped).
+export function sectionsForGroups(groups: string[]): string[] {
+  const out = new Set<string>();
+  for (const g of groups) {
+    const def = GROUP_BY_ID.get(g);
+    if (def) for (const s of def.sections) out.add(s);
+  }
+  return [...out];
+}
+
+// The group a stored section label belongs to, or null if it is HoD-only.
+const SECTION_TO_GROUP = new Map<string, ProofGroupId>();
+for (const g of PROOF_GROUPS) for (const s of g.sections) SECTION_TO_GROUP.set(s, g.group);
+export function groupForSectionLabel(section: string): ProofGroupId | null {
+  return SECTION_TO_GROUP.get(section) ?? null;
+}
+
 // ─── startup integrity check ────────────────────────────────────────────────
 const KNOWN_KEYS = new Set(PROOF_SOURCES.map((s) => s.key));
 for (const [type, keys] of Object.entries(TYPE_SOURCES)) {
   for (const k of keys) {
     if (!KNOWN_KEYS.has(k)) {
       throw new Error(`proofTypes: type ${type} maps unknown proof source "${k}"`);
+    }
+  }
+}
+const KNOWN_SECTIONS = new Set(PROOF_SOURCES.map((s) => s.section));
+for (const g of PROOF_GROUPS) {
+  for (const s of g.sections) {
+    if (!KNOWN_SECTIONS.has(s)) {
+      throw new Error(`proofTypes: group ${g.group} maps unknown section "${s}"`);
     }
   }
 }
