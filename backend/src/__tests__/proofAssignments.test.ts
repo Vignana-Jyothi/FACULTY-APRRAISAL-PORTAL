@@ -4,14 +4,16 @@ import { RoleType } from '@prisma/client';
 import app from '../app';
 import { createFixture, type Fixture, type FixtureUser } from './helpers/fixtures';
 
-// Per-proof reviewer assignment: the HoD assigns individual proofs to reviewers;
-// a reviewer sees/verifies only their assigned proofs; a proof goes to one
-// reviewer (no overlap); the HoD sees all; per-type offline backup. Owns its
-// fixtures.
+// Section-level reviewer assignment: the HoD assigns whole proof sections to
+// reviewers; a reviewer sees/verifies only proofs in their sections; a section
+// has one reviewer (assigning again reassigns); the HoD sees all; per-type
+// offline backup. Owns its fixtures.
 
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 const JRNL = '/uploads/file/pa-journal.pdf';
 const PAT = '/uploads/file/pa-patent.pdf';
+const S_JRNL = '2.1-A Journals';
+const S_PAT = '2.4 Patents / IPR';
 
 let ready = false;
 let fixture: Fixture | null = null;
@@ -21,9 +23,10 @@ let r2: FixtureUser;
 let owner: FixtureUser;
 let subId = '';
 
-const ref = (url: string) => ({ submissionId: subId, url });
-const assign = (reviewerId: string, urls: string[]) =>
-  request(app).post('/api/proof-assignments').set(bearer(hod.token)).send({ reviewerId, proofs: urls.map(ref) });
+const assign = (reviewerId: string, sections: string[]) =>
+  request(app).post('/api/proof-assignments').set(bearer(hod.token)).send({ reviewerId, sections });
+const board = async () => (await request(app).get('/api/proof-assignments').set(bearer(hod.token))).body;
+const sectionRow = (b: any, s: string) => b.sections.find((x: any) => x.section === s);
 
 beforeAll(async () => {
   try {
@@ -51,56 +54,60 @@ beforeAll(async () => {
 
 afterAll(async () => { await fixture?.destroy(); });
 
-describe('per-proof reviewer assignment', () => {
-  it('board lists both proofs, typed and unassigned', async () => {
+describe('section-level reviewer assignment', () => {
+  it('board lists the generic sections, unassigned, with counts', async () => {
     expect(ready).toBe(true);
     if (!ready) return;
     const res = await request(app).get('/api/proof-assignments').set(bearer(hod.token));
     expect(res.status).toBe(200);
-    const mine = res.body.proofs.filter((p: any) => p.submissionId === subId);
-    expect(mine.length).toBe(2);
-    const pat = mine.find((p: any) => p.url === PAT);
-    expect(pat.type).toBe('PATENT');
-    expect(pat.assignedReviewerId).toBeNull();
+    const j = sectionRow(res.body, S_JRNL);
+    const p = sectionRow(res.body, S_PAT);
+    expect(j.assignedReviewerId).toBeNull();
+    expect(p.assignedReviewerId).toBeNull();
+    expect(j.proofCount).toBeGreaterThanOrEqual(1);
+    expect(p.proofCount).toBeGreaterThanOrEqual(1);
+    expect(p.type).toBe('PATENT');
   });
 
-  it('assigns the patent to R1', async () => {
+  it('assigns the patents section to R1', async () => {
     if (!ready) return;
-    const res = await assign(r1.id, [PAT]);
+    const res = await assign(r1.id, [S_PAT]);
     expect(res.status).toBe(201);
     expect(res.body.assigned).toBe(1);
   });
 
-  it('shows R1 only their assigned (patent) proof', async () => {
+  it('shows R1 only the patent proof', async () => {
     if (!ready) return;
     const res = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r1.token));
     expect(res.status).toBe(200);
     expect(res.body.proofs.length).toBe(1);
-    expect(res.body.proofs[0].url).toBe(PAT);
+    expect(res.body.proofs[0].section).toBe(S_PAT);
   });
 
-  it('forbids R1 from verifying an unassigned (journal) proof', async () => {
+  it('forbids R1 from verifying a journal proof', async () => {
     if (!ready) return;
     const res = await request(app).post(`/api/appraisals/${subId}/proofs/verify`)
       .set(bearer(r1.token)).send({ url: JRNL, status: 'VERIFIED' });
     expect(res.status).toBe(403);
   });
 
-  it('lets R1 verify their assigned (patent) proof', async () => {
+  it('lets R1 verify the patent proof', async () => {
     if (!ready) return;
     const res = await request(app).post(`/api/appraisals/${subId}/proofs/verify`)
       .set(bearer(r1.token)).send({ url: PAT, status: 'VERIFIED' });
     expect(res.status).toBe(200);
   });
 
-  it('refuses to assign the same proof to a second reviewer (no overlap)', async () => {
+  it('board now shows the patents section held by R1', async () => {
     if (!ready) return;
-    const res = await assign(r2.id, [PAT]);
-    expect(res.status).toBe(409);
-    expect(res.body.conflicts?.length).toBe(1);
+    const b = await board();
+    expect(sectionRow(b, S_PAT).assignedReviewerId).toBe(r1.id);
+    const unassigned = b.sections.filter((s: any) => !s.assignedReviewerId).map((s: any) => s.section);
+    expect(unassigned).not.toContain(S_PAT);
+    expect(unassigned).toContain(S_JRNL);
   });
 
-  it('gives R1 a worklist of their assigned proofs', async () => {
+  it('gives R1 a worklist of their section proofs', async () => {
     if (!ready) return;
     const res = await request(app).get('/api/proof-assignments/mine').set(bearer(r1.token));
     expect(res.status).toBe(200);
@@ -114,28 +121,36 @@ describe('per-proof reviewer assignment', () => {
     expect(res.body.proofs.length).toBe(2);
   });
 
-  it('streams a PATENT backup zip to the HoD', async () => {
+  it('streams a PATENT backup zip to the HoD and R1 but refuses R2', async () => {
     if (!ready) return;
-    const res = await request(app).get('/api/proof-assignments/backup?type=PATENT').set(bearer(hod.token)).buffer(true);
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('zip');
-  });
-
-  it('streams a PATENT backup to R1 (holds a patent) but refuses R2 (holds none)', async () => {
-    if (!ready) return;
+    const h = await request(app).get('/api/proof-assignments/backup?type=PATENT').set(bearer(hod.token)).buffer(true);
+    expect(h.status).toBe(200);
+    expect(h.headers['content-type']).toContain('zip');
     const ok = await request(app).get('/api/proof-assignments/backup?type=PATENT').set(bearer(r1.token)).buffer(true);
     expect(ok.status).toBe(200);
     const no = await request(app).get('/api/proof-assignments/backup?type=PATENT').set(bearer(r2.token));
     expect(no.status).toBe(403);
   });
 
-  it('unassigns the patent, freeing it for another reviewer', async () => {
+  it('reassigns the patents section from R1 to R2', async () => {
     if (!ready) return;
-    const un = await request(app).post('/api/proof-assignments/unassign').set(bearer(hod.token)).send({ proofs: [ref(PAT)] });
+    const re = await assign(r2.id, [S_PAT]);
+    expect(re.status).toBe(201);
+    const r2view = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r2.token));
+    expect(r2view.body.proofs.map((p: any) => p.section)).toContain(S_PAT);
+    const r1view = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r1.token));
+    expect(r1view.body.proofs.length).toBe(0);
+    const r1verify = await request(app).post(`/api/appraisals/${subId}/proofs/verify`)
+      .set(bearer(r1.token)).send({ url: PAT, status: 'VERIFIED' });
+    expect(r1verify.status).toBe(403);
+  });
+
+  it('unassigns the section, returning it to the pool', async () => {
+    if (!ready) return;
+    const un = await request(app).post('/api/proof-assignments/unassign').set(bearer(hod.token)).send({ sections: [S_PAT] });
     expect(un.status).toBe(200);
     expect(un.body.unassigned).toBe(1);
-    const re = await assign(r2.id, [PAT]);
-    expect(re.status).toBe(201);
+    expect(sectionRow(await board(), S_PAT).assignedReviewerId).toBeNull();
   });
 
   it('HoD analytics shows both publications and patents', async () => {
@@ -152,7 +167,8 @@ describe('per-proof reviewer assignment', () => {
 
   it('a patent-only reviewer sees patents analytics but no publications', async () => {
     if (!ready) return;
-    // R2 holds the patent (assigned above); analytics is narrowed to PATENT.
+    const a = await assign(r2.id, [S_PAT]);
+    expect(a.status).toBe(201);
     const res = await request(app).get('/api/reports/analytics').set(bearer(r2.token));
     expect(res.status).toBe(200);
     expect(res.body.totals.patents).toBeGreaterThanOrEqual(1);

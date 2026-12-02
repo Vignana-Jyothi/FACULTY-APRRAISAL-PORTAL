@@ -87,6 +87,18 @@ export function typeForSectionLabel(section: string): ProofType | null {
   return SECTION_TO_TYPE.get(section) ?? null;
 }
 
+// All distinct proof-bearing section labels, each with its type (null if ungrouped).
+export function allProofSections(): { section: string; type: ProofType | null }[] {
+  const seen = new Set<string>();
+  const out: { section: string; type: ProofType | null }[] = [];
+  for (const src of PROOF_SOURCES) {
+    if (seen.has(src.section)) continue;
+    seen.add(src.section);
+    out.push({ section: src.section, type: typeForSectionLabel(src.section) });
+  }
+  return out;
+}
+
 // ─── startup integrity check ────────────────────────────────────────────────
 const KNOWN_KEYS = new Set(PROOF_SOURCES.map((s) => s.key));
 for (const [type, keys] of Object.entries(TYPE_SOURCES)) {

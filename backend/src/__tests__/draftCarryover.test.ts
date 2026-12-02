@@ -133,10 +133,10 @@ describe('draft carries over the year', () => {
 
     it('the incharge rejects a proof: REJECTED + reason, the faculty is red-listed (draft stays editable) and told once', async () => {
       if (!ready) return;
-      // New model (2026-12-02): a reviewer acts only on proofs assigned to them.
-      // The HoD assigns this proof to the incharge first.
+      // New model (2026-12-02): a reviewer acts only on sections assigned to them.
+      // The HoD assigns the journals section to the incharge first.
       const asg = await request(app).post('/api/proof-assignments').set(bearer(hod.token))
-        .send({ reviewerId: incharge.id, proofs: [{ submissionId: subId, url: P_INDEX }] });
+        .send({ reviewerId: incharge.id, sections: ['2.1-A Journals'] });
       expect(asg.status).toBe(201);
       const res = await verify(incharge.token, P_INDEX, 'REJECTED', 'index page missing');
       expect(res.status).toBe(200);

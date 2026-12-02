@@ -187,10 +187,12 @@ export async function createFixture(tag: string): Promise<Fixture> {
         // Proof assignments where this user is the reviewer (FK to user, not
         // cascade) — before the user, after roles.
         await prisma.proofAssignment.deleteMany({ where: { reviewerId: u.id } });
+        await prisma.proofSectionAssignment.deleteMany({ where: { reviewerId: u.id } });
         await prisma.userRole.deleteMany({ where: { userId: u.id } });
         await prisma.user.deleteMany({ where: { id: u.id } });
       }
       for (const id of [...extraDeptIds, dept.id]) {
+        await prisma.proofSectionAssignment.deleteMany({ where: { departmentId: id } });
         await prisma.userRole.deleteMany({ where: { departmentId: id } });
         await prisma.department.deleteMany({ where: { id } });
       }

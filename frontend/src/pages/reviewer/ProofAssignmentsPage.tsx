@@ -2,21 +2,13 @@ import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   proofAssignmentApi, PROOF_TYPES, TYPE_LABELS,
-  type AssignmentBoard, type ProofType, type ProofRef,
+  type AssignmentBoard, type ProofType,
 } from '../../api/proofAssignments';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
 
-const keyOf = (p: ProofRef) => `${p.submissionId}::${p.url}`;
-
-const STATUS_CLS: Record<string, string> = {
-  VERIFIED: 'text-emerald-700',
-  REJECTED: 'text-red-600',
-  PENDING: 'text-ink-muted',
-};
-
-// A HoD hands individual proofs to department reviewers. One proof belongs to
-// exactly one reviewer; unassigned proofs stay with the HoD.
+// A HoD hands whole proof sections to department reviewers. A section belongs to
+// exactly one reviewer; unassigned sections stay with the HoD.
 export default function ProofAssignmentsPage() {
   const [board, setBoard] = useState<AssignmentBoard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,7 +20,7 @@ export default function ProofAssignmentsPage() {
   const load = () =>
     proofAssignmentApi.getBoard()
       .then(setBoard)
-      .catch(() => toast.error('Failed to load proofs'))
+      .catch(() => toast.error('Failed to load proof sections'))
       .finally(() => setLoading(false));
 
   useEffect(() => { load(); }, []);
@@ -36,10 +28,9 @@ export default function ProofAssignmentsPage() {
   if (loading) return <div className="text-sm text-ink-muted">Loading...</div>;
   if (!board) return null;
 
-  const proofs = board.proofs;
-  const selectedRefs: ProofRef[] = proofs
-    .filter((p) => selected.has(keyOf(p)))
-    .map((p) => ({ submissionId: p.submissionId, url: p.url }));
+  const unassigned = board.sections.filter((s) => !s.assignedReviewerId);
+  const assigned = board.sections.filter((s) => s.assignedReviewerId);
+  const selectedSections = unassigned.filter((s) => selected.has(s.section)).map((s) => s.section);
 
   const toggle = (k: string) =>
     setSelected((prev) => {
@@ -48,19 +39,12 @@ export default function ProofAssignmentsPage() {
       return next;
     });
 
-  const selectType = (t: ProofType) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      proofs.filter((p) => p.type === t).forEach((p) => next.add(keyOf(p)));
-      return next;
-    });
-
   const assign = async () => {
-    if (!reviewerId || selectedRefs.length === 0) return;
+    if (!reviewerId || selectedSections.length === 0) return;
     setBusy(true);
     try {
-      const r = await proofAssignmentApi.assign(reviewerId, selectedRefs);
-      toast.success(`Assigned ${r.assigned} proof(s)`);
+      const r = await proofAssignmentApi.assign(reviewerId, selectedSections);
+      toast.success(`Assigned ${r.assigned} section(s)`);
       setSelected(new Set());
       await load();
     } catch (e: any) {
@@ -70,13 +54,24 @@ export default function ProofAssignmentsPage() {
     }
   };
 
-  const unassign = async () => {
-    if (selectedRefs.length === 0) return;
+  const reassign = async (section: string, newReviewerId: string) => {
     setBusy(true);
     try {
-      const r = await proofAssignmentApi.unassign(selectedRefs);
-      toast.success(`Unassigned ${r.unassigned} proof(s)`);
-      setSelected(new Set());
+      await proofAssignmentApi.assign(newReviewerId, [section]);
+      toast.success('Reassigned');
+      await load();
+    } catch (e: any) {
+      toast.error(e.response?.data?.error ?? 'Reassign failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unassign = async (section: string) => {
+    setBusy(true);
+    try {
+      await proofAssignmentApi.unassign([section]);
+      toast.success('Unassigned');
       await load();
     } catch (e: any) {
       toast.error(e.response?.data?.error ?? 'Unassign failed');
@@ -103,51 +98,43 @@ export default function ProofAssignmentsPage() {
   };
 
   const btn = 'px-3 py-1.5 rounded border border-surface-border text-sm text-ink-secondary hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed';
+  const selectCls = 'border border-surface-border rounded px-3 py-2 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500';
+  const counts = (s: { proofCount: number; facultyCount: number }) => `${s.proofCount} proof(s) · ${s.facultyCount} faculty`;
 
   return (
     <div className="max-w-6xl">
       <PageHeader
         title="Assign Proofs"
-        subtitle={`${proofs.length} proof(s) · ${board.year.label}`}
+        subtitle={`${assigned.length} of ${board.sections.length} section(s) assigned · ${board.year.label}`}
         breadcrumbs={[{ label: 'Review Queue', to: '/reviews' }, { label: 'Assign Proofs' }]}
       />
 
       <Card className="mb-4">
         <p className="text-sm text-ink-secondary">
-          Tick individual proofs, or use a "Select all" button to pick every proof of one type, then choose a
-          reviewer and press Assign. Each proof goes to exactly one reviewer. Proofs you leave unassigned are
-          reviewed by you.
+          Pick generic proof sections, choose a reviewer, and Assign — every faculty's proof in that section (now
+          and later) goes to that reviewer. Assigned sections move to the lower list, where you can reassign them
+          to another reviewer or unassign them anytime.
         </p>
       </Card>
 
-      {board.splitTypes.length > 0 && (
-        <div className="border border-amber-300 bg-amber-50 text-amber-800 rounded-lg p-3 mb-4 text-sm space-y-1">
-          {board.splitTypes.map((s) => (
-            <div key={s.type}>
-              {TYPE_LABELS[s.type]} is assigned across {s.reviewers.length} reviewers (
-              {s.reviewers.map((r) => r.name).join(', ')}). Assign a whole type to one reviewer to avoid split work.
-            </div>
-          ))}
-        </div>
-      )}
-
       <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          {PROOF_TYPES.map((t) => (
-            <button key={t} type="button" className={btn} onClick={() => selectType(t)}>
-              Select all {TYPE_LABELS[t]}
-            </button>
-          ))}
-          <button type="button" className={btn} onClick={() => setSelected(new Set())} disabled={selected.size === 0}>
-            Clear
-          </button>
-        </div>
+        <div className="text-xs font-medium text-ink-secondary mb-2">Unassigned sections</div>
+        {unassigned.length === 0 ? (
+          <div className="text-sm text-ink-muted">Every section is assigned.</div>
+        ) : (
+          <div className="divide-y divide-surface-border mb-3">
+            {unassigned.map((s) => (
+              <label key={s.section} className="flex items-center gap-3 py-2 text-sm cursor-pointer">
+                <input type="checkbox" checked={selected.has(s.section)} onChange={() => toggle(s.section)} />
+                <span className="text-ink-primary flex-1">{s.section}</span>
+                <span className="text-ink-secondary w-40">{s.type ? TYPE_LABELS[s.type] : '—'}</span>
+                <span className="text-xs text-ink-muted w-48 text-right">{counts(s)}</span>
+              </label>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={reviewerId}
-            onChange={(e) => setReviewerId(e.target.value)}
-            className="min-w-[220px] border border-surface-border rounded px-3 py-2 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500"
-          >
+          <select value={reviewerId} onChange={(e) => setReviewerId(e.target.value)} className={`min-w-[220px] ${selectCls}`}>
             <option value="">{board.reviewers.length === 0 ? 'No reviewers in your department' : 'Select reviewer…'}</option>
             {board.reviewers.map((r) => (
               <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
@@ -156,55 +143,62 @@ export default function ProofAssignmentsPage() {
           <button
             type="button"
             onClick={assign}
-            disabled={busy || !reviewerId || selectedRefs.length === 0}
+            disabled={busy || !reviewerId || selectedSections.length === 0}
             className="px-3 py-2 rounded bg-primary-600 text-white text-sm hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Assign selected
+            Assign selected sections
           </button>
-          <button type="button" onClick={unassign} disabled={busy || selectedRefs.length === 0} className={btn}>
-            Unassign selected
+          <button type="button" className={btn} onClick={() => setSelected(new Set())} disabled={selectedSections.length === 0}>
+            Clear
           </button>
-          <span className="text-xs text-ink-muted">{selectedRefs.length} selected</span>
+          <span className="text-xs text-ink-muted">{selectedSections.length} selected</span>
         </div>
       </Card>
 
       <Card className="mb-4">
-        {proofs.length === 0 ? (
-          <div className="text-sm text-ink-muted">No proofs to assign yet.</div>
+        <div className="text-xs font-medium text-ink-secondary mb-2">Assigned sections</div>
+        {assigned.length === 0 ? (
+          <div className="text-sm text-ink-muted">No sections assigned yet.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-ink-muted border-b border-surface-border">
-                  <th className="py-2 pr-2 w-8"></th>
-                  <th className="py-2 pr-3">Faculty</th>
                   <th className="py-2 pr-3">Section</th>
-                  <th className="py-2 pr-3">Item</th>
                   <th className="py-2 pr-3">Type</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2">Assigned to</th>
+                  <th className="py-2 pr-3">Proofs</th>
+                  <th className="py-2 pr-3">Reviewer</th>
+                  <th className="py-2"></th>
                 </tr>
               </thead>
               <tbody>
-                {proofs.map((p) => {
-                  const k = keyOf(p);
-                  return (
-                    <tr key={k} className="border-b border-surface-border last:border-0">
-                      <td className="py-2 pr-2">
-                        <input type="checkbox" checked={selected.has(k)} onChange={() => toggle(k)} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <div className="text-ink-primary">{p.faculty.name}</div>
-                        <div className="text-xs text-ink-muted">{p.faculty.employeeCode}</div>
-                      </td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.section}</td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.item}</td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.type ? TYPE_LABELS[p.type] : '—'}</td>
-                      <td className={`py-2 pr-3 ${STATUS_CLS[p.status] ?? 'text-ink-muted'}`}>{p.status}</td>
-                      <td className="py-2 text-ink-secondary">{p.assignedReviewerName ?? '—'}</td>
-                    </tr>
-                  );
-                })}
+                {assigned.map((s) => (
+                  <tr key={s.section} className="border-b border-surface-border last:border-0">
+                    <td className="py-2 pr-3 text-ink-primary">{s.section}</td>
+                    <td className="py-2 pr-3 text-ink-secondary">{s.type ? TYPE_LABELS[s.type] : '—'}</td>
+                    <td className="py-2 pr-3 text-xs text-ink-muted">{counts(s)}</td>
+                    <td className="py-2 pr-3">
+                      <select
+                        value={s.assignedReviewerId!}
+                        disabled={busy}
+                        onChange={(e) => { if (e.target.value !== s.assignedReviewerId) reassign(s.section, e.target.value); }}
+                        className={selectCls}
+                      >
+                        {!board.reviewers.some((r) => r.id === s.assignedReviewerId) && (
+                          <option value={s.assignedReviewerId!}>{s.assignedReviewerName ?? 'Unknown reviewer'}</option>
+                        )}
+                        {board.reviewers.map((r) => (
+                          <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 text-right">
+                      <button type="button" className={btn} disabled={busy} onClick={() => unassign(s.section)}>
+                        Unassign
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

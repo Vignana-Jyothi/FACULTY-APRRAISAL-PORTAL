@@ -9,18 +9,18 @@ import { syncProofVerifications, enumerateProofs, PROOF_INCLUDE, PROOF_SOURCES }
 import { enqueueEmail } from '../services/emailService';
 import { holdClearedKey, redlistEpisodeKey } from '../services/emailKeys';
 
-// The proof URLs this actor may touch on ONE submission, or null = unrestricted.
+// The proof SECTIONS this actor may touch on a submission, or null = unrestricted.
 // The HoD, principal and dean are never scoped — the HoD is supreme and sees
-// every proof in the department. A department REVIEWER is scoped to exactly the
-// proofs assigned to them on this submission (ProofAssignment), so a reviewer
-// with no assignment on a submission sees none of its proofs. The faculty owner
+// every proof in the department. A department REVIEWER is scoped to the SECTIONS
+// assigned to them (ProofSectionAssignment), so a reviewer with no assigned
+// section sees none of the proofs. The faculty owner
 // is handled by the caller's own view gate (canViewUserResource) — this helper
 // only narrows a reviewer, never the owner. Callers run the role/dept gate
 // first; this narrows within it, never widens.
 async function reviewerProofScope(
   user: NonNullable<Request['user']>,
-  submissionId: string,
   ownerDept: string | null,
+  academicYearId: string,
 ): Promise<Set<string> | null> {
   if (hasAnyRole(user, SEES_ALL) || hasAnyRole(user, [RoleType.DEAN])) return null;
   const isHodHere = user.roles.some(
@@ -31,11 +31,11 @@ async function reviewerProofScope(
     (r) => r.role === RoleType.REVIEWER && r.departmentId != null && r.departmentId === ownerDept,
   );
   if (!isReviewerHere) return null; // not a dept reviewer: the role gate already ruled
-  const rows = await prisma.proofAssignment.findMany({
-    where: { submissionId, reviewerId: user.id },
-    select: { url: true },
+  const rows = await prisma.proofSectionAssignment.findMany({
+    where: { reviewerId: user.id, departmentId: ownerDept ?? undefined, academicYearId },
+    select: { section: true },
   });
-  return new Set(rows.map((r) => r.url));
+  return new Set(rows.map((r) => r.section)); // set of assigned SECTION labels
 }
 
 // How long a faculty has to replace a rejected proof before the daily job
@@ -110,8 +110,8 @@ export async function listProofs(req: Request, res: Response) {
   const rows = await syncProofVerifications(sub.id);
   // A reviewer sees only the proofs assigned to them on this submission; the
   // HoD, principal, dean and the faculty owner see every proof.
-  const scope = await reviewerProofScope(req.user!, sub.id, sub.user.departmentId);
-  const visible = scope ? rows.filter((r) => scope.has(r.url)) : rows;
+  const scope = await reviewerProofScope(req.user!, sub.user.departmentId, sub.academicYearId);
+  const visible = scope ? rows.filter((r) => scope.has(r.section)) : rows;
   return res.json({
     submission: {
       id: sub.id,
@@ -169,8 +169,8 @@ export async function verifyProof(req: Request, res: Response) {
 
   // A reviewer may act only on proofs assigned to them. The HoD / principal /
   // dean pass through (unrestricted).
-  const reviewScope = await reviewerProofScope(req.user!, sub.id, sub.user.departmentId);
-  if (reviewScope && !reviewScope.has(pv.url)) {
+  const reviewScope = await reviewerProofScope(req.user!, sub.user.departmentId, sub.academicYearId);
+  if (reviewScope && !reviewScope.has(pv.section)) {
     return res.status(403).json({ error: 'This proof is not assigned to you' });
   }
 

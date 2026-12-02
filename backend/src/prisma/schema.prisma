@@ -244,6 +244,7 @@ model User {
   finalReviews     FinalReview[]       @relation("FinalReviewReviewer")
   createdEvents    DeptEvent[]         @relation("EventCreator")
   proofAssignments ProofAssignment[]  @relation("ProofAssignmentReviewer")
+  proofSectionAssignments ProofSectionAssignment[] @relation("ProofSectionReviewer")
 }
 
 // Proof/evidence file ownership — used to authorize downloads (prevents IDOR
@@ -272,6 +273,7 @@ model Department {
   academicYears AcademicYearDept[]
   deptReviewWindows DeptReviewWindow[]
   events        DeptEvent[]
+  proofSectionAssignments ProofSectionAssignment[] @relation("DeptProofSections")
 }
 
 enum DeptEventType {
@@ -417,6 +419,28 @@ model ProofAssignment {
   @@index([submissionId])
 }
 
+// Section-level reviewer assignment: a whole proof section (dept-wide, per
+// year) belongs to exactly one reviewer. Replaces per-proof ProofAssignment,
+// which is kept (unused) because the schema is expand-only.
+model ProofSectionAssignment {
+  id             String   @id @default(uuid())
+  departmentId   String
+  academicYearId String
+  section        String
+  reviewerId     String
+  assignedBy     String
+  assignedAt     DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  reviewer     User         @relation("ProofSectionReviewer", fields: [reviewerId], references: [id])
+  department   Department   @relation("DeptProofSections", fields: [departmentId], references: [id])
+  academicYear AcademicYear @relation("YearProofSections", fields: [academicYearId], references: [id])
+
+  @@unique([departmentId, academicYearId, section])
+  @@index([reviewerId])
+  @@index([departmentId, academicYearId])
+}
+
 model AcademicYear {
   id             String   @id @default(uuid())
   label          String   @unique
@@ -434,6 +458,7 @@ model AcademicYear {
   feedbacks     Feedback[]
   reviewWindows ReviewWindow[]
   deptReviewWindows DeptReviewWindow[]
+  proofSectionAssignments ProofSectionAssignment[] @relation("YearProofSections")
 }
 
 // W8 — dean-configured quarterly review window per (AY, quarter). The quarterly

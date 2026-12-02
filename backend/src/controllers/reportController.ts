@@ -938,15 +938,10 @@ function isPureReviewer(user: AuthUser): boolean {
   return hasAnyRole(user, [RoleType.REVIEWER]) && !hasAnyRole(user, [RoleType.HOD, ...CONFIG]);
 }
 async function reviewerHeldTypes(userId: string): Promise<Set<ProofType>> {
-  const a = await prisma.proofAssignment.findMany({ where: { reviewerId: userId }, select: { submissionId: true, url: true } });
-  if (!a.length) return new Set();
-  const v = await prisma.proofVerification.findMany({
-    where: { OR: a.map((x) => ({ submissionId: x.submissionId, url: x.url })) },
-    select: { section: true },
-  });
-  const s = new Set<ProofType>();
-  for (const row of v) { const t = typeForSectionLabel(row.section); if (t) s.add(t); }
-  return s;
+  const rows = await prisma.proofSectionAssignment.findMany({ where: { reviewerId: userId }, select: { section: true } });
+  const types = new Set<ProofType>();
+  for (const r of rows) { const t = typeForSectionLabel(r.section); if (t) types.add(t); }
+  return types;
 }
 
 async function computeAnalytics(

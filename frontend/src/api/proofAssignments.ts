@@ -10,31 +10,21 @@ export const TYPE_LABELS: Record<ProofType, string> = {
   PARTICIPATION: 'Faculty participation',
 };
 
-export interface ProofRef { submissionId: string; url: string }
+export interface BoardReviewer { id: string; name: string; employeeCode: string }
 
-export interface BoardProof {
-  submissionId: string;
-  url: string;
+export interface BoardSection {
   section: string;
-  item: string;
-  field: string;
   type: ProofType | null;
-  isLink: boolean;
-  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
-  faculty: { id: string; name: string; employeeCode: string };
+  proofCount: number;
+  facultyCount: number;
   assignedReviewerId: string | null;
   assignedReviewerName: string | null;
 }
 
-export interface BoardReviewer { id: string; name: string; employeeCode: string }
-
-export interface SplitType { type: ProofType; reviewers: { id: string; name: string }[] }
-
 export interface AssignmentBoard {
   year: { id: string; label: string };
   reviewers: BoardReviewer[];
-  proofs: BoardProof[];
-  splitTypes: SplitType[];
+  sections: BoardSection[];
 }
 
 export interface MineProof {
@@ -56,10 +46,10 @@ export interface MineResponse {
 export const proofAssignmentApi = {
   getBoard: (academicYearId?: string): Promise<AssignmentBoard> =>
     api.get('/proof-assignments', { params: { academicYearId } }).then((r) => r.data),
-  assign: (reviewerId: string, proofs: ProofRef[]): Promise<{ assigned: number; alreadyMine: number }> =>
-    api.post('/proof-assignments', { reviewerId, proofs }).then((r) => r.data),
-  unassign: (proofs: ProofRef[]): Promise<{ unassigned: number }> =>
-    api.post('/proof-assignments/unassign', { proofs }).then((r) => r.data),
+  assign: (reviewerId: string, sections: string[]): Promise<{ assigned: number }> =>
+    api.post('/proof-assignments', { reviewerId, sections }).then((r) => r.data),
+  unassign: (sections: string[]): Promise<{ unassigned: number }> =>
+    api.post('/proof-assignments/unassign', { sections }).then((r) => r.data),
   mine: (academicYearId?: string): Promise<MineResponse> =>
     api.get('/proof-assignments/mine', { params: { academicYearId } }).then((r) => r.data),
   backup: (type: ProofType, academicYearId?: string): Promise<Blob> =>
