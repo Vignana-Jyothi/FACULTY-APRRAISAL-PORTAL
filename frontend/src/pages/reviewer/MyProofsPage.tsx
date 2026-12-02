@@ -52,7 +52,7 @@ export default function MyProofsPage() {
   return (
     <div className="max-w-6xl">
       <PageHeader
-        title="My Proofs"
+        title="Proofs to Review"
         subtitle={data ? `${proofs.length} proof(s) · ${data.year.label}` : undefined}
       />
 

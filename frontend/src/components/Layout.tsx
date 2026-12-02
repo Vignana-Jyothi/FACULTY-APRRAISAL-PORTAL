@@ -158,7 +158,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     add('/uploads', 'Uploads', UploadCloud);
     if (hasRole('HOD')) add('/department/reviewers', 'Reviewers', ShieldCheck);
     if (hasRole('HOD')) add('/department/proof-assignments', 'Assign Proofs', ClipboardList);
-    if (hasRole('REVIEWER')) add('/my-proofs', 'My Proofs', ListChecks);
+    if (hasRole('REVIEWER')) add('/my-proofs', 'Proofs to Review', ListChecks);
     if (hasRole('HOD')) add('/department/review-windows', 'Reminder Dates', CalendarClock);
     // A HoD can add and view faculty accounts in their own department.
     if (hasRole('HOD')) add('/admin/users', 'Users', Users);
