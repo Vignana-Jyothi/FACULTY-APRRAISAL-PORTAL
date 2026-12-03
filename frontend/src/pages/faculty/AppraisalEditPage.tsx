@@ -21,6 +21,7 @@ import { AuthorListField, PublicationClaimFields } from '../../components/Author
 import { sponsoredProjectWarnings } from '../../utils/sponsoredProjects';
 import { patentWarnings } from '../../utils/patents';
 import { citationWarnings } from '../../utils/citations';
+import { titleKey } from '../../utils/titleKey';
 
 const STEPS = ['Leave & Info', 'Teaching (Cat 1)', 'Research (Cat 2)', 'Development (Cat 3)', 'Governance (Cat 4)', 'Supplementary (Cat 5)', 'Preview & Submit'];
 
@@ -719,13 +720,12 @@ export default function AppraisalEditPage() {
       <option value="true">{editorLabel}</option>
     </select>
   );
-  const normTitle = (t: unknown) => String(t ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
   // Per-row 2.3 working, from the same helper the engines score with. A chapter
   // also entered under 2.1-C would count twice, so it is flagged.
   const bookLine = (row: any, isChapter: boolean) => {
     const r = bookRowScore(row);
-    const title = normTitle(row?.title);
-    const dup = isChapter && !!title && ((watchedValues as any)?.cat2ConfBookChapters ?? []).some((c: any) => normTitle(c?.title) === title);
+    const title = titleKey(row?.title);
+    const dup = isChapter && !!title && ((watchedValues as any)?.cat2ConfBookChapters ?? []).some((c: any) => titleKey(c?.title) === title);
     return (
       <div className={`mt-2 text-xs ${r.score ? 'text-ink-muted' : 'text-amber-700'}`}>
         {r.reason} → <span className="font-medium">{r.score}</span>

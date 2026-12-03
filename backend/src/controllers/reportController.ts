@@ -20,6 +20,7 @@ import { computeScore } from '../services/scoringEngine';
 import { TRACKING_INCLUDE } from '../services/trackingService';
 import { AuthUser } from '../middleware/auth';
 import { csvSafe } from '../utils/csvSafe';
+import { titleKey } from '../utils/titleKey';
 import { CONFIG, deptIdsFor, hasAnyRole } from '../utils/roles';
 import { typeForSectionLabel, type ProofType } from '../utils/proofTypes';
 import {
@@ -671,7 +672,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const fmtDate = (d: any) => (d ? new Date(d).toLocaleDateString('en-GB') : '');
 const monthOf = (d: any) => (d ? MONTHS[new Date(d).getMonth()] : '');
 const hasText = (v: any) => String(v ?? '').trim();
-const normTitle = (t: any) => String(t ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const normTitle = titleKey; // canonical cross-faculty match key (case/space/punctuation-folded)
 const PATENT_STATUS_LABEL: Record<string, string> = { FILED: 'Filed', PUBLISHED: 'Published', GRANTED: 'Granted' };
 const PROJECT_STATUS_LABEL: Record<string, string> = { APPLIED: 'Applied', ONGOING: 'Ongoing', COMPLETED: 'Completed' };
 
@@ -1416,7 +1417,7 @@ export async function exportAnalyticsDetailExcel(req: Request, res: Response) {
   const distinct = (a: string[]) => Array.from(new Set(a.filter((x) => x)));
   const groups = new Map<string, any[]>();
   for (const it of d.items as any[]) {
-    const k = String(it.title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const k = titleKey(it.title);
     const g = groups.get(k);
     if (g) g.push(it); else groups.set(k, [it]);
   }
