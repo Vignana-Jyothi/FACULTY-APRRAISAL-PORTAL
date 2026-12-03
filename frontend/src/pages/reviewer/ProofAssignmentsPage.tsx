@@ -106,9 +106,9 @@ export default function ProofAssignmentsPage() {
   return (
     <div className="max-w-6xl">
       <PageHeader
-        title="Assign Proofs"
+        title="Reviewer Assignment"
         subtitle={`${assigned.length} of ${board.groups.length} group(s) assigned · ${board.year.label}`}
-        breadcrumbs={[{ label: 'Review Queue', to: '/reviews' }, { label: 'Assign Proofs' }]}
+        breadcrumbs={[{ label: 'Review Queue', to: '/reviews' }, { label: 'Reviewer Assignment' }]}
       />
 
       <Card className="mb-4">
