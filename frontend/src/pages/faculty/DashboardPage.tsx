@@ -17,7 +17,7 @@ export default function DashboardPage() {
   const [selectedYear, setSelectedYear] = useState('');
   const [loading, setLoading] = useState(true);
   const [targets, setTargets] = useState<TargetStatus | null>(null);
-  const { user, hasRole, isPrincipal, isDean, isScrutinizer, isAdmin, isDeptAdmin } = useAuthStore();
+  const { user, hasRole, isPrincipal, isDean, isScrutinizer, isAdmin, isDeptAdmin, canSwitchWorkspace, activeWorkspace } = useAuthStore();
   // This is the faculty filing page (My Submissions, targets, drafts). It is
   // for FACULTY only — a HoD/reviewer/dean/etc. who lands here (e.g. via the
   // "/" catch-all) is sent to their own home, so they never see a personal
@@ -73,6 +73,15 @@ export default function DashboardPage() {
       : (isAdmin() || isDeptAdmin()) ? '/admin/users'
       : '/profile';
     return <Navigate to={home} replace />;
+  }
+
+  // A dual faculty+reviewer viewing the STAFF workspace must not see the
+  // personal faculty dashboard — nor create an appraisal from it. The dashboard
+  // (and its "New Appraisal" button) belongs only to the Faculty workspace; in
+  // the staff lens send them to their review home. Switching back to Faculty
+  // flips activeWorkspace and the dashboard returns.
+  if (canSwitchWorkspace() && activeWorkspace === 'staff') {
+    return <Navigate to={hasRole('HOD') ? '/drafts' : '/my-proofs'} replace />;
   }
 
   if (loading) {

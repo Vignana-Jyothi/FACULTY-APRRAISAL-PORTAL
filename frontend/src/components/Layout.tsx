@@ -214,7 +214,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const switchTo = (w: 'faculty' | 'staff') => {
     setWorkspace(w);
-    navigate(w === 'faculty' ? '/dashboard' : '/drafts');
+    // Staff home differs by role: the HoD's queue is /drafts, a plain reviewer
+    // works only from /my-proofs (they have no /drafts page).
+    navigate(w === 'faculty' ? '/dashboard' : hasRole('HOD') ? '/drafts' : '/my-proofs');
     setDrawerOpen(false);
   };
   const staffLabel = hasRole('HOD') ? 'HoD' : 'Reviewer';
