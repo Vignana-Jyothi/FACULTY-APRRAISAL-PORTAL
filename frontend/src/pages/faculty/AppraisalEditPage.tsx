@@ -4,7 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useForm, useFieldArray, useWatch, Controller } from 'react-hook-form';
 import { appraisalApi, type SharedDraftNote } from '../../api/appraisals';
 import toast from 'react-hot-toast';
-import { ArrowLeft, ArrowRight, Plus, Send, CheckCircle, XCircle, Clock, Lock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Send, CheckCircle, XCircle, Clock, Lock, AlertTriangle } from 'lucide-react';
 import FileUpload from '../../components/FileUpload';
 import { verificationApi, type ProofRow } from '../../api/verification';
 import SelectWithOther from '../../components/SelectWithOther';
@@ -489,6 +489,7 @@ export default function AppraisalEditPage() {
     ? opensAt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : '';
   const rejectedProofs = [...proofStatus.values()].filter((p) => p.status === 'REJECTED');
+  const needsMoreProofs = [...proofStatus.values()].filter((p) => p.status === 'NEEDS_MORE');
 
   const inputCls = "w-full border border-surface-border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500";
   const labelCls = "block text-xs font-medium text-ink-secondary mb-1";
@@ -822,6 +823,18 @@ export default function AppraisalEditPage() {
           Replace {rejectedProofs.length === 1 ? 'it' : 'each one'} in its section (marked “Rejected” next to the field):
           <ul className="mt-1 list-disc list-inside text-xs">
             {rejectedProofs.map((p) => (
+              <li key={p.id}>{p.section} — {p.item} ({p.field}){p.comment ? `: ${p.comment}` : ''}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {isOwner && submission?.status === 'DRAFT' && needsMoreProofs.length > 0 && (
+        <div className="mb-4 bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-900">
+          <strong>More proof needed on {needsMoreProofs.length} item{needsMoreProofs.length === 1 ? '' : 's'}.</strong>{' '}
+          The proof you uploaded is fine but incomplete — add the rest in each section (marked “More proof needed” next to the field). You are not red-listed.
+          <ul className="mt-1 list-disc list-inside text-xs">
+            {needsMoreProofs.map((p) => (
               <li key={p.id}>{p.section} — {p.item} ({p.field}){p.comment ? `: ${p.comment}` : ''}</li>
             ))}
           </ul>
@@ -2241,6 +2254,15 @@ function ProofStatusNote({ row }: { row: ProofRow | undefined }) {
         <span className="inline-flex items-center gap-1 font-semibold"><XCircle size={11} /> Rejected</span>
         {row.comment ? <> — {row.comment}</> : null}
         <div className="text-red-600">Replace this proof (remove it and upload or link a corrected one).</div>
+      </div>
+    );
+  }
+  if (row.status === 'NEEDS_MORE') {
+    return (
+      <div className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+        <span className="inline-flex items-center gap-1 font-semibold"><AlertTriangle size={11} /> More proof needed</span>
+        {row.comment ? <> — {row.comment}</> : null}
+        <div className="text-amber-600">The proof is fine but incomplete. Add the rest (upload or link the remaining document) — you are not red-listed.</div>
       </div>
     );
   }

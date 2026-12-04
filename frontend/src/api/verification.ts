@@ -1,6 +1,6 @@
 import api from './client';
 
-export type VStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
+export type VStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NEEDS_MORE';
 
 export interface ProofRow {
   id: string;
@@ -29,7 +29,7 @@ export interface ProofListResponse {
     faculty: { id: string; name: string; employeeCode: string; department?: { name: string; code: string } | null };
   };
   proofs: ProofRow[];
-  summary: { total: number; verified: number; rejected: number; pending: number; allVerified: boolean };
+  summary: { total: number; verified: number; rejected: number; pending: number; needsMore: number; allVerified: boolean };
 }
 
 export interface RedListRow {
@@ -62,7 +62,7 @@ export const verificationApi = {
     api.get('/proofs/overview', { params: academicYearId ? { academicYearId } : {} }).then((r) => r.data),
   listProofs: (submissionId: string): Promise<ProofListResponse> =>
     api.get(`/appraisals/${submissionId}/proofs`).then((r) => r.data),
-  verifyProof: (submissionId: string, url: string, status: 'VERIFIED' | 'REJECTED', comment?: string) =>
+  verifyProof: (submissionId: string, url: string, status: 'VERIFIED' | 'REJECTED' | 'NEEDS_MORE', comment?: string) =>
     api.post(`/appraisals/${submissionId}/proofs/verify`, { url, status, comment }).then((r) => r.data),
   // Per-row HoD yes/no approval for the no-proof sections (4.1, 4.2, 5.1, 5.3, 5.4).
   // approved: true = approved, false = not approved, null = back to pending.

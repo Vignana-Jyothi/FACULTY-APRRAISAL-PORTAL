@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { appraisalApi, type TargetStatus } from '../../api/appraisals';
+import { verificationApi } from '../../api/verification';
 import { userApi } from '../../api/users';
 import toast from 'react-hot-toast';
 import { FileText, Plus, Clock, Send, CheckCircle2, Target, Check, AlertTriangle } from 'lucide-react';
@@ -17,6 +18,7 @@ export default function DashboardPage() {
   const [selectedYear, setSelectedYear] = useState('');
   const [loading, setLoading] = useState(true);
   const [targets, setTargets] = useState<TargetStatus | null>(null);
+  const [needsMoreCount, setNeedsMoreCount] = useState(0);
   const { user, hasRole, isPrincipal, isDean, isScrutinizer, isAdmin, isDeptAdmin, canSwitchWorkspace, activeWorkspace } = useAuthStore();
   // This is the faculty filing page (My Submissions, targets, drafts). It is
   // for FACULTY only — a HoD/reviewer/dean/etc. who lands here (e.g. via the
@@ -56,11 +58,15 @@ export default function DashboardPage() {
 
   // Target progress for the selected year's appraisal — drives the top bar.
   useEffect(() => {
-    if (!activeSub?.id) { setTargets(null); return; }
+    if (!activeSub?.id) { setTargets(null); setNeedsMoreCount(0); return; }
     let live = true;
     appraisalApi.getTargetStatus(activeSub.id)
       .then((t) => { if (live) setTargets(t); })
       .catch(() => { if (live) setTargets(null); });
+    // How many proofs a reviewer/HoD flagged as incomplete (soft — not a reject).
+    verificationApi.listProofs(activeSub.id)
+      .then((d) => { if (live) setNeedsMoreCount(d.summary.needsMore ?? 0); })
+      .catch(() => { if (live) setNeedsMoreCount(0); });
     return () => { live = false; };
   }, [activeSub?.id]);
 
@@ -149,6 +155,22 @@ export default function DashboardPage() {
               {redSub.proofDeadlineAt && (
                 <> before <span className="font-medium">{new Date(redSub.proofDeadlineAt).toLocaleDateString()}</span>, or the marks for that item are voided</>
               )}.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Soft "add the rest" notice — a reviewer/HoD found a proof incomplete.
+          Amber, not the red hold banner: the faculty is NOT red-listed. */}
+      {needsMoreCount > 0 && activeSub && (
+        <div className="mb-5 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+          <AlertTriangle size={18} className="text-amber-600 mt-0.5 shrink-0" />
+          <div className="text-sm text-amber-800">
+            <div className="font-semibold">More proof needed on {needsMoreCount} item{needsMoreCount === 1 ? '' : 's'}.</div>
+            <div className="mt-0.5 text-amber-700">
+              A reviewer asked you to add the rest of the proof (the upload was fine but incomplete). Open{' '}
+              <Link to={`/appraisal/${activeSub.id}/edit`} className="font-medium underline">your appraisal</Link>
+              {' '}— each flagged item carries their message.
             </div>
           </div>
         </div>

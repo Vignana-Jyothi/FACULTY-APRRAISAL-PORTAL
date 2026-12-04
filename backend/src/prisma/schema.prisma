@@ -47,6 +47,7 @@ enum VerificationStatus {
   PENDING
   VERIFIED
   REJECTED
+  NEEDS_MORE // proof is right but incomplete: reviewer/HoD asks the faculty for the rest. Soft — no red-list, no hold.
 }
 
 enum FPGPStatus {

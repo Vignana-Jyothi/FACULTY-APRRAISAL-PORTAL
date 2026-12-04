@@ -90,7 +90,10 @@ function summarize(rows: { status: string }[]) {
   const verified = rows.filter((r) => r.status === 'VERIFIED').length;
   const rejected = rows.filter((r) => r.status === 'REJECTED').length;
   const pending = rows.filter((r) => r.status === 'PENDING').length;
-  return { total: rows.length, verified, rejected, pending, allVerified: rows.length > 0 ? verified === rows.length : true };
+  const needsMore = rows.filter((r) => r.status === 'NEEDS_MORE').length;
+  // A NEEDS_MORE proof is not verified, so it keeps allVerified false (approval
+  // stays blocked) — but it never red-lists, unlike a rejection.
+  return { total: rows.length, verified, rejected, pending, needsMore, allVerified: rows.length > 0 ? verified === rows.length : true };
 }
 
 // GET /appraisals/:id/proofs — section-mapped proof list + verification state.
@@ -132,8 +135,14 @@ export async function listProofs(req: Request, res: Response) {
 
 const verifySchema = z.object({
   url: z.string().min(1),
-  status: z.enum(['VERIFIED', 'REJECTED']),
+  // NEEDS_MORE = the proof is acceptable but incomplete; the reviewer/HoD asks
+  // the faculty to add the rest. It is soft (no red-list, no hold) and carries a
+  // required message to the faculty, held in `comment`.
+  status: z.enum(['VERIFIED', 'REJECTED', 'NEEDS_MORE']),
   comment: z.string().optional(),
+}).refine((d) => d.status !== 'NEEDS_MORE' || (d.comment != null && d.comment.trim().length > 0), {
+  message: 'A message telling the faculty what more is needed is required',
+  path: ['comment'],
 });
 
 // POST /appraisals/:id/proofs/verify — mark one proof verified/rejected.

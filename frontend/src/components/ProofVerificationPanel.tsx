@@ -14,13 +14,19 @@ const PROOF_CHECK_STATUSES = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'HOLD', 'FIN
 const STATUS_STYLE: Record<ProofRow['status'], string> = {
   VERIFIED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   REJECTED: 'bg-red-50 text-red-700 border-red-200',
+  NEEDS_MORE: 'bg-amber-50 text-amber-700 border-amber-200',
   PENDING: 'bg-surface-muted text-ink-muted border-surface-border',
 };
 
+const STATUS_LABEL: Record<ProofRow['status'], string> = {
+  VERIFIED: 'VERIFIED', REJECTED: 'REJECTED', NEEDS_MORE: 'MORE NEEDED', PENDING: 'PENDING',
+};
+
 // Pending-first stacking: unresolved proofs float up. PENDING needs a decision,
-// REJECTED is awaiting re-upload, VERIFIED is done. Sections are then ordered by
-// their most-urgent proof, so sections still needing attention come first.
-const PROOF_RANK: Record<ProofRow['status'], number> = { PENDING: 0, REJECTED: 1, VERIFIED: 2 };
+// NEEDS_MORE is awaiting the rest of the proof, REJECTED is awaiting re-upload,
+// VERIFIED is done. Sections are then ordered by their most-urgent proof, so
+// sections still needing attention come first.
+const PROOF_RANK: Record<ProofRow['status'], number> = { PENDING: 0, NEEDS_MORE: 1, REJECTED: 2, VERIFIED: 3 };
 
 // Open a proof: external links (Google Drive etc.) directly; internal uploaded
 // files via the authenticated route.
@@ -83,11 +89,18 @@ export default function ProofVerificationPanel({
     load();
   }, [load]);
 
-  const act = async (p: ProofRow, status: 'VERIFIED' | 'REJECTED') => {
+  const act = async (p: ProofRow, status: 'VERIFIED' | 'REJECTED' | 'NEEDS_MORE') => {
     let comment: string | undefined;
     if (status === 'REJECTED') {
       const c = window.prompt('Reason for rejecting this proof (optional):') ?? '';
       comment = c.trim() || undefined;
+    }
+    if (status === 'NEEDS_MORE') {
+      // The proof is acceptable but incomplete — the message is required and the
+      // faculty sees it on their draft. No red-list.
+      const c = window.prompt('Message to the faculty — what more is needed? (e.g. "First page only — add the acceptance letter too")') ?? '';
+      if (!c.trim()) { toast.error('A message is required to ask for more.'); return; }
+      comment = c.trim();
     }
     setBusy(p.url);
     try {
@@ -106,6 +119,7 @@ export default function ProofVerificationPanel({
   const { proofs, summary, submission } = data;
   const counts = {
     PENDING: proofs.filter((p) => p.status === 'PENDING').length,
+    NEEDS_MORE: proofs.filter((p) => p.status === 'NEEDS_MORE').length,
     REJECTED: proofs.filter((p) => p.status === 'REJECTED').length,
     VERIFIED: proofs.filter((p) => p.status === 'VERIFIED').length,
   };
@@ -177,6 +191,7 @@ export default function ProofVerificationPanel({
             {([
               ['all', `All (${summary.total})`],
               ['PENDING', `Pending (${counts.PENDING})`],
+              ['NEEDS_MORE', `More needed (${counts.NEEDS_MORE})`],
               ['REJECTED', `Rejected (${counts.REJECTED})`],
               ['VERIFIED', `Verified (${counts.VERIFIED})`],
             ] as const).map(([val, label]) => (
@@ -219,11 +234,11 @@ export default function ProofVerificationPanel({
                         <Download size={12} /> Download
                       </button>
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${STATUS_STYLE[p.status]}`}>
-                        {p.status === 'VERIFIED' ? <CheckCircle size={11} /> : p.status === 'REJECTED' ? <XCircle size={11} /> : <Clock size={11} />}
-                        {p.status}
+                        {p.status === 'VERIFIED' ? <CheckCircle size={11} /> : p.status === 'REJECTED' ? <XCircle size={11} /> : p.status === 'NEEDS_MORE' ? <AlertTriangle size={11} /> : <Clock size={11} />}
+                        {STATUS_LABEL[p.status]}
                       </span>
-                      {p.status === 'REJECTED' && p.comment && (
-                        <span className="text-red-700 truncate max-w-[200px]" title={p.comment}>“{p.comment}”</span>
+                      {(p.status === 'REJECTED' || p.status === 'NEEDS_MORE') && p.comment && (
+                        <span className={`${p.status === 'NEEDS_MORE' ? 'text-amber-700' : 'text-red-700'} truncate max-w-[200px]`} title={p.comment}>“{p.comment}”</span>
                       )}
                       <div className="flex-1" />
                       {canAct && (
@@ -234,6 +249,14 @@ export default function ProofVerificationPanel({
                             className="inline-flex items-center gap-1 rounded border border-emerald-300 text-emerald-700 px-2 py-1 hover:bg-emerald-50 disabled:opacity-40"
                           >
                             <CheckCircle size={12} /> Verify
+                          </button>
+                          <button
+                            onClick={() => act(p, 'NEEDS_MORE')}
+                            disabled={busy === p.url || p.status === 'NEEDS_MORE'}
+                            title="The proof is fine but incomplete — ask the faculty to add the rest. No red-list."
+                            className="inline-flex items-center gap-1 rounded border border-amber-300 text-amber-700 px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
+                          >
+                            <AlertTriangle size={12} /> Needs more
                           </button>
                           <button
                             onClick={() => act(p, 'REJECTED')}
