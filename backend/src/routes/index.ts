@@ -16,6 +16,8 @@ import {
   TIER,
   DEPT_REVIEW,
   DEPT_CONTENT_READ,
+  EVENT_READ,
+  EVENT_MANAGE,
 } from '../utils/roles';
 
 import * as auth from '../controllers/authController';
@@ -203,15 +205,17 @@ router.post('/appraisals/:id/clear-hold', authenticate, roleGuard([...DEPT_REVIE
 
 // W3 — criteria tracking / tier / eligibility (HoD own dept; TIER institute-wide)
 router.get('/tracking', authenticate, roleGuard([RoleType.HOD, ...TIER]), tracking.getTracking);
-// Department events (HoD / dept admin own dept; dean/principal/admin campus-wide).
+// Department events. DEPT_ADMIN / HoD enter and read their own department;
+// EVENT_ADMIN is the institute-wide events oversight role — it reads and
+// reports every department but does not enter/edit (EVENT_MANAGE vs EVENT_READ).
 // Static /events/report/* must stay before /events/:id.
-router.get('/events', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.listEvents);
-router.get('/events/report/excel', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.eventsReportExcel);
-router.get('/events/report/pdf', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.eventsReportPdf);
-router.get('/events/:id', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.getEvent);
-router.post('/events', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.createEvent);
-router.put('/events/:id', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.updateEvent);
-router.delete('/events/:id', authenticate, roleGuard([RoleType.DEPT_ADMIN, RoleType.HOD]), event.deleteEvent);
+router.get('/events', authenticate, roleGuard(EVENT_READ), event.listEvents);
+router.get('/events/report/excel', authenticate, roleGuard(EVENT_READ), event.eventsReportExcel);
+router.get('/events/report/pdf', authenticate, roleGuard(EVENT_READ), event.eventsReportPdf);
+router.get('/events/:id', authenticate, roleGuard(EVENT_READ), event.getEvent);
+router.post('/events', authenticate, roleGuard(EVENT_MANAGE), event.createEvent);
+router.put('/events/:id', authenticate, roleGuard(EVENT_MANAGE), event.updateEvent);
+router.delete('/events/:id', authenticate, roleGuard(EVENT_MANAGE), event.deleteEvent);
 // W5 — segregated cadre+tier report export
 router.get('/tracking/export', authenticate, roleGuard([RoleType.HOD, ...TIER]), tracking.exportTracking);
 // W4 — quarterly snapshot manual trigger (cron runs it at quarter-end)

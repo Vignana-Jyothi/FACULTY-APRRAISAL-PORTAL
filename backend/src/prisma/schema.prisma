@@ -22,6 +22,7 @@ enum RoleType {
   DEAN // configuration, tier allocation, assigns scrutinizers
   SCRUTINIZER // cross-department final-review pool; sees /500 only
   SPECIAL_SCRUTINIZER // scrutinizer powers + tier allocation
+  EVENT_ADMIN // institute-wide events oversight: reads + reports every department's events. No appraisal content.
 }
 
 enum SubmissionStatus {

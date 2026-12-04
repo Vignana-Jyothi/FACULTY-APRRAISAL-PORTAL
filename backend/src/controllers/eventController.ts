@@ -3,16 +3,17 @@ import { z } from 'zod';
 import * as XLSX from 'xlsx';
 import prisma from '../utils/prismaClient';
 import { DeptEventType, DeptEventScope, EventCollabType, EventSupportType, RoleType, Prisma } from '@prisma/client';
-import { deptIdsFor } from '../utils/roles';
+import { deptIdsFor, hasAnyRole } from '../utils/roles';
 import { renderHtmlToPdf, renderEventsReportHtml } from '../services/pdfService';
 
 /**
  * Who may see/touch which department's events.
- *   null  → (unused) every department.
+ *   null  → every department (the EVENT_ADMIN institute-wide oversight role).
  *   [...] → a DEPT_ADMIN / HoD: confined to their own department(s).
  *           An empty array denies everything.
  */
 export function eventScope(req: Request): string[] | null {
+  if (hasAnyRole(req.user!, [RoleType.EVENT_ADMIN])) return null; // institute-wide events oversight
   return [...new Set(deptIdsFor(req.user!, [RoleType.DEPT_ADMIN, RoleType.HOD]))];
 }
 

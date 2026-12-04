@@ -76,6 +76,7 @@ export default function DashboardPage() {
       : isScrutinizer() ? '/final-review'
       : hasRole('HOD') ? '/drafts'
       : hasRole('REVIEWER') ? '/my-proofs'
+      : hasRole('EVENT_ADMIN') ? '/events'
       : (isAdmin() || isDeptAdmin()) ? '/admin/users'
       : '/profile';
     return <Navigate to={home} replace />;

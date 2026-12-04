@@ -25,6 +25,7 @@ const LANDING: [role: string, path: string][] = [
   ['SCRUTINIZER', '/final-review'],
   ['HOD', '/reviews'],
   ['REVIEWER', '/reviews'],
+  ['EVENT_ADMIN', '/events'],
   ['ADMIN', '/admin/dashboard'],
   ['DEPT_ADMIN', '/admin/users'],
 ];

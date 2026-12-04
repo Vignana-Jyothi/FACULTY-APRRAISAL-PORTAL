@@ -86,7 +86,18 @@ export const INSTITUTE_WIDE: RoleType[] = [
   RoleType.DEAN,
   RoleType.SCRUTINIZER,
   RoleType.SPECIAL_SCRUTINIZER,
+  RoleType.EVENT_ADMIN,
 ];
+
+/**
+ * Department events. DEPT_ADMIN and the HoD create/edit and read their OWN
+ * department's events; EVENT_ADMIN is the institute-wide events oversight role
+ * — it reads and reports every department (eventScope returns null for it) but
+ * does not enter or edit events. So reads are open to all three, writes to the
+ * two entry roles only.
+ */
+export const EVENT_MANAGE: RoleType[] = [RoleType.DEPT_ADMIN, RoleType.HOD];
+export const EVENT_READ: RoleType[] = [RoleType.DEPT_ADMIN, RoleType.HOD, RoleType.EVENT_ADMIN];
 
 /**
  * The departments a DEPT_ADMIN maintains. Empty for anyone who is not a

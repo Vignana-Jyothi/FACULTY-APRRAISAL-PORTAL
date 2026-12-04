@@ -130,8 +130,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     add('/dean/departments', 'Departments', Settings);
   }
 
-  // Department events: managed by dept admin / HoD, viewed by dean / principal.
-  if (isDeptAdmin() || hasRole('HOD')) {
+  // Department events: entered by dept admin / HoD (own dept); EVENT_ADMIN is the
+  // institute-wide events oversight role — reads + reports every department.
+  if (isDeptAdmin() || hasRole('HOD') || hasRole('EVENT_ADMIN')) {
     add('/events', 'Events', CalendarDays);
   }
 

@@ -13,11 +13,12 @@ export type Role =
   | 'PRINCIPAL'
   | 'DEAN'
   | 'SCRUTINIZER'
-  | 'SPECIAL_SCRUTINIZER';
+  | 'SPECIAL_SCRUTINIZER'
+  | 'EVENT_ADMIN';
 
 export const ALL_ROLES: readonly Role[] = [
   'FACULTY', 'HOD', 'REVIEWER', 'ADMIN', 'DEPT_ADMIN',
-  'PRINCIPAL', 'DEAN', 'SCRUTINIZER', 'SPECIAL_SCRUTINIZER',
+  'PRINCIPAL', 'DEAN', 'SCRUTINIZER', 'SPECIAL_SCRUTINIZER', 'EVENT_ADMIN',
 ] as const;
 
 // These three are department-scoped; every other role is institute-wide and

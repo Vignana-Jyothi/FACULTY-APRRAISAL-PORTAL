@@ -199,7 +199,10 @@ export default function EventsPage() {
   const { isDeptAdmin, hasRole } = useAuthStore();
   const authUser = useAuthStore((s) => s.user);
   const canManage = isDeptAdmin() || hasRole('HOD');
-  const isCampus = false;
+  // EVENT_ADMIN is the institute-wide events oversight role: it sees every
+  // department (dept picker + Department column) and reports across all, but
+  // does not enter/edit events (canManage stays the dept entry roles).
+  const isCampus = hasRole('EVENT_ADMIN');
   const deptScoped = canManage && !isCampus;
   const myDeptId = authUser?.roles.find((r) => r.role === 'DEPT_ADMIN' || r.role === 'HOD')?.departmentId ?? '';
 
