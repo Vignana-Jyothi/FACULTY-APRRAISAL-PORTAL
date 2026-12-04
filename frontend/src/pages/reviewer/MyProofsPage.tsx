@@ -1,82 +1,79 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   proofAssignmentApi, PROOF_TYPES, TYPE_LABELS,
   type MineResponse, type MineProof, type ProofType,
 } from '../../api/proofAssignments';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
+import ProofVerificationPanel from '../../components/ProofVerificationPanel';
 
-const STATUS_CLS: Record<string, string> = {
-  VERIFIED: 'text-emerald-700',
-  REJECTED: 'text-red-600',
-  PENDING: 'text-ink-muted',
-};
+type SortKey = 'pending' | 'name' | 'name-desc';
 
-type SortKey = 'faculty' | 'section' | 'item' | 'type' | 'status';
-type SortDir = 'asc' | 'desc';
+interface FacultyGroup {
+  id: string;
+  name: string;
+  code: string;
+  submissionId: string;
+  proofs: MineProof[];
+  pending: number;
+  verified: number;
+}
 
-// A reviewer sees only the proofs their HoD assigned to them, with client-side
-// search, filtering and sorting over that list.
+// A reviewer works entirely from here: each faculty is a collapsed row; expand
+// one to verify that faculty's assigned proofs inline (no page navigation).
 export default function MyProofsPage() {
   const [data, setData] = useState<MineResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState<ProofType | null>(null);
-
+  const [openId, setOpenId] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | MineProof['status']>('ALL');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | ProofType>('ALL');
-  const [sectionFilter, setSectionFilter] = useState<'ALL' | string>('ALL');
-  const [sortKey, setSortKey] = useState<SortKey>('faculty');
-  const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [sort, setSort] = useState<SortKey>('pending');
 
-  useEffect(() => {
-    proofAssignmentApi.mine()
+  const load = useCallback(() => {
+    return proofAssignmentApi.mine()
       .then(setData)
-      .catch(() => toast.error('Failed to load your proofs'))
-      .finally(() => setLoading(false));
+      .catch(() => toast.error('Failed to load your proofs'));
   }, []);
 
+  useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
+
+  // Stable identity — ProofVerificationPanel keys its load effect on this, so a
+  // fresh closure each render would re-fetch in a loop.
+  const onPanelChanged = useCallback(() => { load(); }, [load]);
+
   const proofs = useMemo(() => data?.proofs ?? [], [data]);
-  const sections = useMemo(
-    () => [...new Set(proofs.map((p) => p.section))].sort((a, b) => a.localeCompare(b)),
-    [proofs],
-  );
   const backupTypes = useMemo(() => PROOF_TYPES.filter((t) => proofs.some((p) => p.type === t)), [proofs]);
 
-  const typeLabel = (p: MineProof) => (p.type ? TYPE_LABELS[p.type] : '');
+  const groups = useMemo<FacultyGroup[]>(() => {
+    const m = new Map<string, FacultyGroup>();
+    for (const p of proofs) {
+      let g = m.get(p.faculty.id);
+      if (!g) {
+        g = { id: p.faculty.id, name: p.faculty.name, code: p.faculty.employeeCode, submissionId: p.submissionId, proofs: [], pending: 0, verified: 0 };
+        m.set(p.faculty.id, g);
+      }
+      g.proofs.push(p);
+      if (p.status === 'PENDING') g.pending += 1;
+      if (p.status === 'VERIFIED') g.verified += 1;
+    }
+    return [...m.values()];
+  }, [proofs]);
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const filtered = proofs.filter((p) => {
-      if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
-      if (typeFilter !== 'ALL' && p.type !== typeFilter) return false;
-      if (sectionFilter !== 'ALL' && p.section !== sectionFilter) return false;
-      if (needle) {
-        const hay = `${p.faculty.name} ${p.faculty.employeeCode} ${p.item} ${p.section}`.toLowerCase();
-        if (!hay.includes(needle)) return false;
-      }
-      return true;
+    const list = groups.filter((g) => !needle || `${g.name} ${g.code}`.toLowerCase().includes(needle));
+    return [...list].sort((a, b) => {
+      if (sort === 'name') return a.name.localeCompare(b.name);
+      if (sort === 'name-desc') return b.name.localeCompare(a.name);
+      // pending-first, then name
+      if ((a.pending > 0) !== (b.pending > 0)) return a.pending > 0 ? -1 : 1;
+      return a.name.localeCompare(b.name);
     });
-    const val = (p: MineProof): string =>
-      sortKey === 'faculty' ? p.faculty.name
-        : sortKey === 'type' ? typeLabel(p)
-          : (p[sortKey] ?? '');
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      const c = val(a).localeCompare(val(b), undefined, { numeric: true, sensitivity: 'base' });
-      return c !== 0 ? c * dir : a.faculty.name.localeCompare(b.faculty.name);
-    });
-  }, [proofs, q, statusFilter, typeFilter, sectionFilter, sortKey, sortDir]);
+  }, [groups, q, sort]);
 
   if (loading) return <div className="text-sm text-ink-muted">Loading...</div>;
-
-  const toggleSort = (k: SortKey) => {
-    if (k === sortKey) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortKey(k); setSortDir('asc'); }
-  };
-  const arrow = (k: SortKey) => (k === sortKey ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
 
   const backup = async (t: ProofType) => {
     setDownloading(t);
@@ -84,9 +81,7 @@ export default function MyProofsPage() {
       const blob = await proofAssignmentApi.backup(t);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = `${t.toLowerCase()}-backup.zip`;
-      a.click();
+      a.href = url; a.download = `${t.toLowerCase()}-backup.zip`; a.click();
       URL.revokeObjectURL(url);
     } catch {
       toast.error('Backup download failed');
@@ -96,22 +91,15 @@ export default function MyProofsPage() {
   };
 
   const selectCls = 'border border-surface-border rounded px-2 py-1.5 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500';
-  const th = (k: SortKey, label: string) => (
-    <th className="py-2 pr-3">
-      <button type="button" onClick={() => toggleSort(k)} className="inline-flex items-center font-medium hover:text-ink-primary">
-        {label}{arrow(k)}
-      </button>
-    </th>
-  );
 
   return (
-    <div className="max-w-6xl">
+    <div className="max-w-5xl">
       <PageHeader
         title="Proofs to Review"
-        subtitle={data ? `${visible.length} of ${proofs.length} proof(s) · ${data.year.label}` : undefined}
+        subtitle={data ? `${groups.length} faculty · ${proofs.length} proof(s) · ${data.year.label}` : undefined}
       />
 
-      {proofs.length === 0 ? (
+      {groups.length === 0 ? (
         <Card>
           <div className="text-sm text-ink-muted">
             No proofs assigned to you yet. Your HoD assigns proofs for you to review.
@@ -143,29 +131,16 @@ export default function MyProofsPage() {
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Search faculty, code, item…"
+                placeholder="Search faculty by name or code…"
                 className={`min-w-[220px] flex-1 ${selectCls}`}
               />
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className={selectCls}>
-                <option value="ALL">All statuses</option>
-                <option value="PENDING">Pending</option>
-                <option value="VERIFIED">Verified</option>
-                <option value="REJECTED">Rejected</option>
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={selectCls}>
+                <option value="pending">Pending first</option>
+                <option value="name">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
               </select>
-              <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as any)} className={selectCls}>
-                <option value="ALL">All types</option>
-                {backupTypes.map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
-              </select>
-              <select value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)} className={selectCls}>
-                <option value="ALL">All sections</option>
-                {sections.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              {(q || statusFilter !== 'ALL' || typeFilter !== 'ALL' || sectionFilter !== 'ALL') && (
-                <button
-                  type="button"
-                  onClick={() => { setQ(''); setStatusFilter('ALL'); setTypeFilter('ALL'); setSectionFilter('ALL'); }}
-                  className="px-3 py-1.5 rounded border border-surface-border text-sm text-ink-secondary hover:bg-surface-muted"
-                >
+              {q && (
+                <button type="button" onClick={() => setQ('')} className="px-3 py-1.5 rounded border border-surface-border text-sm text-ink-secondary hover:bg-surface-muted">
                   Clear
                 </button>
               )}
@@ -173,37 +148,41 @@ export default function MyProofsPage() {
           </Card>
 
           <Card>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-ink-muted border-b border-surface-border">
-                    {th('faculty', 'Faculty')}
-                    {th('section', 'Section')}
-                    {th('item', 'Item')}
-                    {th('type', 'Type')}
-                    {th('status', 'Status')}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.length === 0 ? (
-                    <tr><td colSpan={5} className="py-6 text-center text-sm text-ink-muted">No proofs match these filters.</td></tr>
-                  ) : visible.map((p) => (
-                    <tr key={`${p.submissionId}::${p.url}`} className="border-b border-surface-border last:border-0">
-                      <td className="py-2 pr-3">
-                        <Link to={`/proofs/${p.submissionId}`} className="text-primary-600 hover:underline">
-                          {p.faculty.name}
-                        </Link>
-                        <div className="text-xs text-ink-muted">{p.faculty.employeeCode}</div>
-                      </td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.section}</td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.item}</td>
-                      <td className="py-2 pr-3 text-ink-secondary">{p.type ? TYPE_LABELS[p.type] : '—'}</td>
-                      <td className={`py-2 ${STATUS_CLS[p.status] ?? 'text-ink-muted'}`}>{p.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {visible.length === 0 ? (
+              <div className="py-4 text-center text-sm text-ink-muted">No faculty match your search.</div>
+            ) : (
+              <div className="divide-y divide-surface-border">
+                {visible.map((g) => {
+                  const open = openId === g.id;
+                  return (
+                    <div key={g.id}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenId(open ? null : g.id)}
+                        className="w-full flex items-center gap-3 py-3 text-left hover:bg-surface-muted/50 px-1"
+                      >
+                        {open ? <ChevronDown size={16} className="text-ink-muted shrink-0" /> : <ChevronRight size={16} className="text-ink-muted shrink-0" />}
+                        <span className="flex-1">
+                          <span className="text-ink-primary font-medium">{g.name}</span>
+                          <span className="ml-2 text-xs text-ink-muted">{g.code}</span>
+                        </span>
+                        <span className="text-xs text-ink-muted">{g.proofs.length} proof(s)</span>
+                        {g.pending > 0 ? (
+                          <span className="text-xs font-medium px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-700">{g.pending} pending</span>
+                        ) : (
+                          <span className="text-xs font-medium px-2 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700">all verified</span>
+                        )}
+                      </button>
+                      {open && (
+                        <div className="pb-4 pl-1">
+                          <ProofVerificationPanel submissionId={g.submissionId} onChanged={onPanelChanged} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </Card>
         </>
       )}
