@@ -22,6 +22,7 @@ import { sponsoredProjectWarnings } from '../../utils/sponsoredProjects';
 import { patentWarnings } from '../../utils/patents';
 import { citationWarnings } from '../../utils/citations';
 import { titleKey } from '../../utils/titleKey';
+import { publicationMandatoryMissing, patentMandatoryMissing } from '../../utils/mandatoryFields';
 
 const STEPS = ['Leave & Info', 'Teaching (Cat 1)', 'Research (Cat 2)', 'Development (Cat 3)', 'Governance (Cat 4)', 'Supplementary (Cat 5)', 'Preview & Submit'];
 
@@ -416,6 +417,28 @@ export default function AppraisalEditPage() {
   };
 
   const submitAppraisal = async () => {
+    // Core mandatory fields for Published/Indexed publications and for patents by
+    // status. Not a hard block — the faculty is alerted and may proceed.
+    const v = watchedValues as any;
+    const miss: string[] = [];
+    (v?.cat2Journals ?? []).forEach((r: any, i: number) => {
+      const m = publicationMandatoryMissing(r, 'journal');
+      if (m.length) miss.push(`Journal ${i + 1}: ${m.join(', ')}`);
+    });
+    (v?.cat2Conferences ?? []).forEach((r: any, i: number) => {
+      const m = publicationMandatoryMissing(r, 'conference');
+      if (m.length) miss.push(`Conference ${i + 1}: ${m.join(', ')}`);
+    });
+    (v?.cat2Patents ?? []).forEach((r: any, i: number) => {
+      const m = patentMandatoryMissing(r);
+      if (m.length) miss.push(`Patent ${i + 1}: ${m.join(', ')}`);
+    });
+    if (miss.length) {
+      const ok = window.confirm(
+        `Some required fields are missing (shown in red on the form):\n\n${miss.join('\n')}\n\nSubmit anyway?`,
+      );
+      if (!ok) return;
+    }
     try {
       await saveData();
     } catch {
@@ -672,6 +695,15 @@ export default function AppraisalEditPage() {
       </div>
     );
   };
+
+  // Red "required" line for the conditional-mandatory fields. Alert only — it
+  // never blocks saving; submit raises a confirm listing the same fields.
+  const mandatoryBlock = (missing: string[]) =>
+    missing.length ? (
+      <div className="mt-1 text-xs font-medium text-red-600">
+        Required before submitting: {missing.join(', ')}
+      </div>
+    ) : null;
 
   // 2.1 author list + campus/claim questions for one row (`base` is its form
   // path, e.g. "cat2Journals.0"). Writes the list, the campus answer and
@@ -1195,6 +1227,7 @@ export default function AppraisalEditPage() {
                     </>}
                   </div>
                   {jStatus && publicationLine('journal', (watchedValues as any)?.cat2Journals?.[i])}
+                  {mandatoryBlock(publicationMandatoryMissing((watchedValues as any)?.cat2Journals?.[i], 'journal'))}
                   {!jStatus && <p className="mt-2 text-xs text-amber-700">Choose a status to continue.</p>}
                   <button type="button" onClick={() => journals.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
                 </div>
@@ -1256,6 +1289,7 @@ export default function AppraisalEditPage() {
                     </>}
                   </div>
                   {cStatus && publicationLine('conference', (watchedValues as any)?.cat2Conferences?.[i])}
+                  {mandatoryBlock(publicationMandatoryMissing((watchedValues as any)?.cat2Conferences?.[i], 'conference'))}
                   {!cStatus && <p className="mt-2 text-xs text-amber-700">Choose a status to continue.</p>}
                   <button type="button" onClick={() => conferences.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
                 </div>
@@ -1472,6 +1506,7 @@ export default function AppraisalEditPage() {
                       </div>
                     );
                   })()}
+                  {mandatoryBlock(patentMandatoryMissing((watchedValues as any)?.cat2Patents?.[i]))}
                   <button type="button" onClick={() => patents.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
                 </div>
               ))}

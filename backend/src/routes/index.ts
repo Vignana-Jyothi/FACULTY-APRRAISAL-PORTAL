@@ -171,7 +171,9 @@ router.get('/appraisals/:id/review', authenticate, review.getReview);
 // Draft carry-over (2026-09-19): the department checks a draft's proofs during
 // the year, and the HoD notes provisional marks that pre-fill the real review.
 // Who may read/write is decided per submission in the controller.
-router.get('/reviews/drafts', authenticate, roleGuard([...DEPT_REVIEW, ...SEES_ALL]), draftReview.listDrafts);
+// Submission-level review is the HoD's; a plain reviewer works only from their
+// assigned proofs (/proof-assignments/mine), never the whole department's drafts.
+router.get('/reviews/drafts', authenticate, roleGuard([RoleType.HOD, ...SEES_ALL]), draftReview.listDrafts);
 router.get('/appraisals/:id/draft-review', authenticate, draftReview.getDraftReview);
 router.put('/appraisals/:id/draft-review', authenticate, draftReview.putDraftReview);
 // The faculty-safe slice of a draft review: the HoD's note, once shared.

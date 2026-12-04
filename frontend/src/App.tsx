@@ -49,7 +49,6 @@ const SEES_ALL = ['PRINCIPAL'] as const;                      // institute-wide 
 // Cross-department readers of tracking; HoD is scoped to their own department
 // server-side.
 const TRACKING = ['DEAN', 'SPECIAL_SCRUTINIZER', 'PRINCIPAL'] as const;
-const DEPT_REVIEW = ['HOD', 'REVIEWER'] as const;
 // Reports: the backend guards /reports/department, /criteria and /export with
 // DEPT_CONTENT_READ, which includes the dean. The dean's rows come back
 // institute-wide and stripped of Cat 6 / the /550 total.
@@ -84,10 +83,10 @@ export default function App() {
 
         {/* Faculty-wise uploads — proof verification lives with the department. */}
         <Route path="/uploads" element={
-          <ProtectedRoute roles={DEPT_REVIEW}><UploadsPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD']}><UploadsPage /></ProtectedRoute>
         } />
         <Route path="/uploads/:submissionId" element={
-          <ProtectedRoute roles={DEPT_REVIEW}><FacultyUploadsPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD']}><FacultyUploadsPage /></ProtectedRoute>
         } />
 
         {/* Reviewer / HoD — Review Queue merged into Drafts in Review. */}
@@ -118,16 +117,16 @@ export default function App() {
             the year and the HoD notes a provisional draft review. Its own path, so
             the Review Queue link is not highlighted as well. */}
         <Route path="/drafts" element={
-          <ProtectedRoute roles={DEPT_REVIEW}><DraftsPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD']}><DraftsPage /></ProtectedRoute>
         } />
         <Route path="/drafts/:id" element={
-          <ProtectedRoute roles={DEPT_REVIEW}><ReviewAppraisalPage mode="draft" /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD']}><ReviewAppraisalPage mode="draft" /></ProtectedRoute>
         } />
         <Route path="/reviews/:id" element={
-          <ProtectedRoute roles={DEPT_REVIEW}><ReviewAppraisalPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD']}><ReviewAppraisalPage /></ProtectedRoute>
         } />
         <Route path="/proofs/:id" element={
-          <ProtectedRoute roles={DEPT_REPORTS}><ProofVerifyPage /></ProtectedRoute>
+          <ProtectedRoute roles={[...DEPT_REPORTS, 'REVIEWER']}><ProofVerifyPage /></ProtectedRoute>
         } />
         <Route path="/reports/department" element={
           <ProtectedRoute roles={DEPT_REPORTS}><DeptReportsPage /></ProtectedRoute>

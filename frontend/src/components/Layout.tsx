@@ -154,8 +154,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   if (isHodOrReviewer()) {
     // One quarterly review workspace (Review Queue + Drafts merged). Final
     // review stays separate (it appears only when a final-review is assigned).
-    add('/drafts', 'Drafts in Review', FilePen);
-    add('/uploads', 'Uploads', UploadCloud);
+    // Submission-level review surfaces are the HoD's; a plain reviewer works
+    // only from "Proofs to Review" (their assigned groups).
+    if (hasRole('HOD')) add('/drafts', 'Drafts in Review', FilePen);
+    if (hasRole('HOD')) add('/uploads', 'Uploads', UploadCloud);
     if (hasRole('HOD')) add('/department/reviewers', 'Reviewers', ShieldCheck);
     if (hasRole('HOD')) add('/department/proof-assignments', 'Reviewer Assignment', ClipboardList);
     if (hasRole('REVIEWER')) add('/my-proofs', 'Proofs to Review', ListChecks);

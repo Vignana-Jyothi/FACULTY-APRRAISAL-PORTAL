@@ -17,7 +17,7 @@ export default function DashboardPage() {
   const [selectedYear, setSelectedYear] = useState('');
   const [loading, setLoading] = useState(true);
   const [targets, setTargets] = useState<TargetStatus | null>(null);
-  const { user, hasRole, isPrincipal, isDean, isScrutinizer, isHodOrReviewer, isAdmin, isDeptAdmin } = useAuthStore();
+  const { user, hasRole, isPrincipal, isDean, isScrutinizer, isAdmin, isDeptAdmin } = useAuthStore();
   // This is the faculty filing page (My Submissions, targets, drafts). It is
   // for FACULTY only — a HoD/reviewer/dean/etc. who lands here (e.g. via the
   // "/" catch-all) is sent to their own home, so they never see a personal
@@ -68,7 +68,8 @@ export default function DashboardPage() {
   if (!isFaculty) {
     const home = isPrincipal() || isDean() ? '/oversight'
       : isScrutinizer() ? '/final-review'
-      : isHodOrReviewer() ? '/drafts'
+      : hasRole('HOD') ? '/drafts'
+      : hasRole('REVIEWER') ? '/my-proofs'
       : (isAdmin() || isDeptAdmin()) ? '/admin/users'
       : '/profile';
     return <Navigate to={home} replace />;

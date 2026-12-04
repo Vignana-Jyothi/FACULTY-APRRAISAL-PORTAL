@@ -216,7 +216,8 @@ export default function EventsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm());
-  const [fields, setFields] = useState<Set<string>>(new Set(REPORT_FIELDS.map(([k]) => k)));
+  // Columns start unchecked — the user picks exactly what the report should carry.
+  const [fields, setFields] = useState<Set<string>>(new Set<string>());
   const [downloading, setDownloading] = useState(false);
 
   const filterParams = () => {
