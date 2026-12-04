@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "flag-default-passwords": "tsx src/scripts/flag-default-passwords.ts",
     "flag-default-passwords:prod": "node dist/scripts/flag-default-passwords.js",
+    "ensure-test-accounts": "tsx src/scripts/ensure-local-test-accounts.ts",
     "bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts",
     "bootstrap-admin:prod": "node dist/scripts/bootstrap-admin.js"
   },
