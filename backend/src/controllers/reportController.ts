@@ -1365,8 +1365,24 @@ function detailParams(req: Request): { type: DetailType; from?: string; to?: str
   return { type, from: str('from'), to: str('to'), status: str('status'), deptParam: str('dept'), yq: str('academicYearId') };
 }
 
+// A reviewer reaches a drill-down only from their "Proofs to Review" page and
+// only for a type they hold. Map the detail type to its proof type and refuse
+// the rest (guards a hand-typed /reports/analytics-detail?type=patents too).
+const DETAIL_TO_PROOF: Record<DetailType, ProofType> = {
+  publications: 'PUBLICATION', patents: 'PATENT', projects: 'PROJECT',
+};
+async function reviewerMaySeeDetail(user: AuthUser, type: DetailType): Promise<boolean> {
+  if (!isPureReviewer(user)) return true;
+  const held = await reviewerHeldTypes(user.id);
+  return held.has(DETAIL_TO_PROOF[type]);
+}
+
 export async function getAnalyticsDetail(req: Request, res: Response) {
-  const r = await computeAnalyticsDetail(req.user!, detailParams(req));
+  const params = detailParams(req);
+  if (!(await reviewerMaySeeDetail(req.user!, params.type))) {
+    return res.status(403).json({ error: 'This report is not assigned to you' });
+  }
+  const r = await computeAnalyticsDetail(req.user!, params);
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   return res.json(r.data);
 }
@@ -1374,6 +1390,9 @@ export async function getAnalyticsDetail(req: Request, res: Response) {
 // GET /reports/analytics-detail-excel — the same filtered items as a workbook.
 export async function exportAnalyticsDetailExcel(req: Request, res: Response) {
   const params = detailParams(req);
+  if (!(await reviewerMaySeeDetail(req.user!, params.type))) {
+    return res.status(403).json({ error: 'This report is not assigned to you' });
+  }
   const r = await computeAnalyticsDetail(req.user!, params);
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   const d = r.data;

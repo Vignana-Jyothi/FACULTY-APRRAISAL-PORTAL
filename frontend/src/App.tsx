@@ -101,6 +101,13 @@ export default function App() {
         <Route path="/my-proofs" element={
           <ProtectedRoute roles={['REVIEWER']}><MyProofsPage /></ProtectedRoute>
         } />
+        {/* Reviewer's report window, reached only from "Proofs to Review" — the
+            same drill-down page, under its own path so it never collides with the
+            HoD's /analytics/:type and Back returns to /my-proofs. The controller
+            refuses a type the reviewer does not hold. */}
+        <Route path="/my-proofs/reports/:type" element={
+          <ProtectedRoute roles={['REVIEWER']}><AnalyticsDetailPage /></ProtectedRoute>
+        } />
         {/* HoD-only: the feedback they've issued, searchable by faculty. */}
         <Route path="/department/feedback" element={
           <ProtectedRoute roles={['HOD']}><DeptFeedbackPage /></ProtectedRoute>
@@ -131,10 +138,11 @@ export default function App() {
         <Route path="/reports/department" element={
           <ProtectedRoute roles={DEPT_REPORTS}><DeptReportsPage /></ProtectedRoute>
         } />
-        {/* Analytics dashboard — HoD (own dept), dean/principal (campus); a
-            department reviewer sees it narrowed to their assigned proof types. */}
+        {/* Analytics dashboard — HoD (own dept), dean/principal (campus). A
+            department reviewer no longer gets this full dashboard; they reach a
+            single per-type report window from "Proofs to Review" instead. */}
         <Route path="/analytics" element={
-          <ProtectedRoute roles={['HOD', 'DEAN', 'PRINCIPAL', 'REVIEWER']}><AnalyticsPage /></ProtectedRoute>
+          <ProtectedRoute roles={['HOD', 'DEAN', 'PRINCIPAL']}><AnalyticsPage /></ProtectedRoute>
         } />
         {/* Analytics drill-downs: date + status filtered publications/patents/projects. */}
         <Route path="/analytics/:type" element={

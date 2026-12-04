@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, BarChart2 } from 'lucide-react';
 import {
   proofAssignmentApi, PROOF_TYPES, TYPE_LABELS,
   type MineResponse, type MineProof, type ProofType,
@@ -10,6 +11,15 @@ import Card from '../../components/Card';
 import ProofVerificationPanel from '../../components/ProofVerificationPanel';
 
 type SortKey = 'pending' | 'name' | 'name-desc';
+
+// A reviewer's held proof types that have a report window, mapped to the
+// drill-down route. Participation/consultancy have no analytics window, so a
+// reviewer holding only those sees no report link.
+const REPORT_TYPES: { type: ProofType; detail: string; label: string }[] = [
+  { type: 'PUBLICATION', detail: 'publications', label: 'Publications' },
+  { type: 'PATENT', detail: 'patents', label: 'Patents' },
+  { type: 'PROJECT', detail: 'projects', label: 'Projects' },
+];
 
 interface FacultyGroup {
   id: string;
@@ -45,6 +55,7 @@ export default function MyProofsPage() {
 
   const proofs = useMemo(() => data?.proofs ?? [], [data]);
   const backupTypes = useMemo(() => PROOF_TYPES.filter((t) => proofs.some((p) => p.type === t)), [proofs]);
+  const reportLinks = useMemo(() => REPORT_TYPES.filter((r) => proofs.some((p) => p.type === r.type)), [proofs]);
 
   const groups = useMemo<FacultyGroup[]>(() => {
     const m = new Map<string, FacultyGroup>();
@@ -184,6 +195,27 @@ export default function MyProofsPage() {
               </div>
             )}
           </Card>
+
+          {reportLinks.length > 0 && (
+            <Card className="mt-4">
+              <div className="text-xs font-medium text-ink-secondary mb-1">Reports</div>
+              <p className="text-xs text-ink-muted mb-3">
+                Open the full report for the group(s) assigned to you — table, date/status
+                filters, charts and Excel export. Back returns here.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {reportLinks.map((r) => (
+                  <Link
+                    key={r.detail}
+                    to={`/my-proofs/reports/${r.detail}`}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-surface-border text-sm text-primary-700 hover:bg-surface-muted"
+                  >
+                    <BarChart2 size={14} /> View {r.label} report
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
         </>
       )}
     </div>

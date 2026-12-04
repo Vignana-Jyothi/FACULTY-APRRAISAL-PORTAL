@@ -167,8 +167,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     if (hasRole('HOD')) add('/reports/department', 'Reports', BarChart2);
     // The HoD's own feedback log — search a faculty, read the feedback issued.
     if (hasRole('HOD')) add('/department/feedback', 'Feedback', MessageSquare);
-    // Analytics: the HoD campus-dept view, or a reviewer's own-type view.
-    if (hasRole('HOD') || hasRole('REVIEWER')) add('/analytics', 'Analytics', PieChart);
+    // Analytics: the HoD's department dashboard. A plain reviewer has no
+    // standing Analytics tab — they open a single per-type report window from
+    // "Proofs to Review" (keeps their reach to their assigned groups only).
+    if (hasRole('HOD')) add('/analytics', 'Analytics', PieChart);
   }
 
   // Scrutinizers work only through the final-review queue, so it is a standing

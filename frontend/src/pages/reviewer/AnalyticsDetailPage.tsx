@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Download } from 'lucide-react';
@@ -75,6 +75,14 @@ export default function AnalyticsDetailPage() {
   const type = (['publications', 'patents', 'projects'].includes(rawType ?? '') ? rawType : 'publications') as AnalyticsDetailType;
   const cfg = CONFIG[type];
   const seesAllDepts = useAuthStore((s) => s.hasAnyRole(INSTITUTE_READ_ROLES));
+  // Opened from a reviewer's "Proofs to Review" page (its own path) vs the HoD /
+  // dean drill-down. Drives the breadcrumb so Back lands on /my-proofs, not the
+  // HoD analytics dashboard — the two paths never merge.
+  const location = useLocation();
+  const fromProofs = location.pathname.startsWith('/my-proofs');
+  const breadcrumbs = fromProofs
+    ? [{ label: 'Proofs to Review', to: '/my-proofs' }, { label: cfg.title }]
+    : [{ label: 'Home' }, { label: 'Analytics' }, { label: cfg.title }];
 
   const [data, setData] = useState<AnalyticsDetail | null>(null);
   const [years, setYears] = useState<{ id: string; label: string }[]>([]);
@@ -138,7 +146,7 @@ export default function AnalyticsDetailPage() {
         title={`Analytics — ${cfg.title}`}
         subtitle={seesAllDepts ? 'Campus-wide, filter by date window and status' : 'Your department, filter by date window and status'}
         help="Pick a date window and a status. Only items whose relevant date (publication date for papers; filing / publication / grant date for patents; application / grant date for projects) falls inside the window are shown. Download gives exactly the filtered rows."
-        breadcrumbs={[{ label: 'Home' }, { label: 'Analytics' }, { label: cfg.title }]}
+        breadcrumbs={breadcrumbs}
         actions={
           <button
             onClick={download}
