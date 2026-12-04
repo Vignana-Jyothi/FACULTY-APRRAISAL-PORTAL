@@ -114,7 +114,13 @@ export async function listAppraisals(req: Request, res: Response) {
     whereClause.status = status;
   }
 
-  if (hasAnyRole(user, INSTITUTE_READ)) {
+  if (req.query.mine) {
+    // The caller's OWN submissions, regardless of any review/HoD role they also
+    // hold. The faculty filing pages (dashboard, My Feedback, My Red List) use
+    // this so a dual-role FACULTY+REVIEWER account never sees the whole
+    // department's drafts merged into its personal list.
+    whereClause.userId = user.id;
+  } else if (hasAnyRole(user, INSTITUTE_READ)) {
     // Principal and dean: institute-wide, with the optional filters.
     if (dept) whereClause.user = { departmentId: dept };
     if (userId) whereClause.userId = userId;

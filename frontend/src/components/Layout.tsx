@@ -31,7 +31,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hasRole('FACULTY')) { setFacultyRedListed(false); return; }
-    appraisalApi.list()
+    appraisalApi.list({ mine: '1' })
       .then((subs: any[]) => setFacultyRedListed(subs.some((s) => s.redListed || s.status === 'HOLD')))
       .catch(() => setFacultyRedListed(false));
   }, [location.pathname, hasRole]);

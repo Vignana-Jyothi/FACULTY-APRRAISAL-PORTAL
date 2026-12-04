@@ -14,7 +14,7 @@ export default function MyFeedbackPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    appraisalApi.list()
+    appraisalApi.list({ mine: '1' })
       .then((subs: any[]) => {
         // Most recent submission (feedback is per submission / academic year).
         const latest = [...subs].sort((a, b) => (b.submissionNumber ?? 0) - (a.submissionNumber ?? 0))[0];

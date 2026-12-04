@@ -15,7 +15,7 @@ export default function MyRedListPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    appraisalApi.list()
+    appraisalApi.list({ mine: '1' })
       .then((subs: any[]) => setHeld(subs.filter((s) => s.redListed || s.status === 'HOLD')))
       .catch(() => toast.error('Failed to load'))
       .finally(() => setLoading(false));

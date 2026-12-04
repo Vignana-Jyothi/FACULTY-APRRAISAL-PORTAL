@@ -27,7 +27,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!isFaculty) { setLoading(false); return; }
     Promise.all([
-      appraisalApi.list(),
+      appraisalApi.list({ mine: '1' }),
       userApi.listAcademicYears(),
     ]).then(([subs, yrs]) => {
       setSubmissions(subs);
