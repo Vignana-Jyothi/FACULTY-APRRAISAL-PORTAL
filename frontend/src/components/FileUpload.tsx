@@ -113,9 +113,7 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
       return;
     }
     try {
-      const objectUrl = await uploadApi.viewProof(value);
-      window.open(objectUrl, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      await uploadApi.openInNewTab(value);
     } catch (e: any) {
       const status = e?.response?.status;
       setErr(

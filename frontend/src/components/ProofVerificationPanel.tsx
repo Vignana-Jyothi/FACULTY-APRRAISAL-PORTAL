@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle, XCircle, Eye, Download, ShieldCheck, AlertTriangle, Clock } from 'lucide-react';
 import Card from './Card';
 import { useAuthStore } from '../store/authStore';
-import { uploadApi } from '../api/uploads';
+import { uploadApi, proofErrorMessage } from '../api/uploads';
 import { verificationApi, type ProofListResponse, type ProofRow } from '../api/verification';
 
 // Mirrors the server's PROOF_CHECK_STATUSES (verificationController): proofs
@@ -31,16 +31,10 @@ const PROOF_RANK: Record<ProofRow['status'], number> = { PENDING: 0, NEEDS_MORE:
 // Open a proof: external links (Google Drive etc.) directly; internal uploaded
 // files via the authenticated route.
 async function openProof(url: string) {
-  if (url.includes('/uploads/')) {
-    try {
-      const objectUrl = await uploadApi.viewProof(url);
-      window.open(objectUrl, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-    } catch {
-      toast.error('Could not open file');
-    }
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
+  try {
+    await uploadApi.openInNewTab(url);
+  } catch (e) {
+    toast.error(proofErrorMessage(e, 'open'));
   }
 }
 
@@ -50,8 +44,8 @@ async function downloadProof(url: string) {
   if (url.includes('/uploads/')) {
     try {
       await uploadApi.downloadProof(url);
-    } catch {
-      toast.error('Could not download file');
+    } catch (e) {
+      toast.error(proofErrorMessage(e, 'download'));
     }
   } else {
     window.open(url, '_blank', 'noopener,noreferrer');

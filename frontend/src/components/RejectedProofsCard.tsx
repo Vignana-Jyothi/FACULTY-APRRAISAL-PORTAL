@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, Eye, Loader2 } from 'lucide-react';
 import Card from './Card';
 import FileUpload from './FileUpload';
-import { uploadApi } from '../api/uploads';
+import { uploadApi, proofErrorMessage } from '../api/uploads';
 import { verificationApi, type ProofListResponse, type ProofRow } from '../api/verification';
 
 // The faculty's side of a rejected proof. While the appraisal is on hold they
@@ -46,16 +46,10 @@ export default function RejectedProofsCard({ submissionId, onChanged }: { submis
   };
 
   const view = async (url: string) => {
-    if (!url.includes('/uploads/')) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-      return;
-    }
     try {
-      const objectUrl = await uploadApi.viewProof(url);
-      window.open(objectUrl, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-    } catch {
-      toast.error('Could not open file');
+      await uploadApi.openInNewTab(url);
+    } catch (e) {
+      toast.error(proofErrorMessage(e, 'open'));
     }
   };
 
