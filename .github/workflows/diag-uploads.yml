@@ -1,0 +1,35 @@
+# TEMPORARY read-only diagnostic — inspects the uploads volume vs the
+# UploadedFile table on the Gamma server. Triggered manually. No writes.
+name: Diag Uploads
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    name: Inspect uploads volume
+    runs-on: gamma
+    steps:
+      - name: Files on the uploads volume
+        run: |
+          echo "== count of files in /app/uploads/appraisals =="
+          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -1 /app/uploads/appraisals 2>/dev/null | wc -l'
+          echo "== first 20 entries =="
+          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -la /app/uploads/appraisals 2>/dev/null | head -20'
+          echo "== whole uploads tree, depth 2 =="
+          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -la /app/uploads 2>/dev/null; echo ---; find /app/uploads -maxdepth 2 -type f 2>/dev/null | wc -l'
+
+      - name: UploadedFile rows in the database
+        run: |
+          echo "== UploadedFile row count =="
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c 'select count(*) from "UploadedFile";'
+          echo "== 5 most recent filenames =="
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c 'select filename, "createdAt" from "UploadedFile" order by "createdAt" desc limit 5;'
+
+      - name: Volume mount + disk
+        run: |
+          echo "== mounts =="
+          docker inspect faculty-aprraisal-portal-backend-1 --format '{{json .Mounts}}'
+          echo "== df for /app/uploads =="
+          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'df -h /app/uploads'
+          echo "== named volumes =="
+          docker volume ls | grep -i upload || true
