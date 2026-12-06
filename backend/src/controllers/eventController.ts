@@ -394,8 +394,12 @@ export async function deleteEvent(req: Request, res: Response) {
 
 // ─── Reports ─────────────────────────────────────────────────────────
 
+// Tokens that read as acronyms, not Title Case (so FDP stays "FDP", not "Fdp").
+const ACRONYMS = new Set(['FDP', 'PTM', 'AI', 'ML', 'IOT', 'IPR']);
 const humanize = (v: string | null | undefined): string =>
-  v ? v.toLowerCase().split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : '';
+  v
+    ? v.toLowerCase().split('_').map((w) => (ACRONYMS.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')
+    : '';
 
 function fmtDate(d: Date | null): string {
   if (!d) return '';
