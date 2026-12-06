@@ -15,11 +15,12 @@ import { PROOF_DIR } from '../utils/uploadPaths';
 //
 // The HoD ticks generic proof sections ("2.1-A Journals", "2.4 Patents / IPR"…)
 // and assigns them to a reviewer: every faculty's proof in that section — now and
-// later, department-wide for the year — goes to that reviewer. A section belongs
-// to exactly one reviewer (unique per dept+year+section), so overlap is
-// structurally impossible. Assigning an already-held section reassigns it;
-// unassigning returns it to the pool. Unassigned sections stay with the HoD.
-// Enforced for reviewers in verificationController.reviewerProofScope.
+// later, department-wide for the year — goes to that reviewer. A section may be
+// held by MORE THAN ONE reviewer (owner, 2026-12-06 — when the workload is heavy
+// the HoD can add helpers; the shared proof-verification value means any of them
+// can verify/override). Assigning adds a reviewer; unassigning with a reviewerId
+// removes just that one, without a reviewerId clears the whole group. Unassigned
+// sections stay with the HoD. Enforced in verificationController.reviewerProofScope.
 
 function hodDepartments(req: Request): string[] {
   return deptIdsFor({ roles: req.user!.roles }, [RoleType.HOD]);
@@ -78,10 +79,16 @@ export async function getAssignmentBoard(req: Request, res: Response) {
   const reviewers = reviewerRoles.map((r) => r.user);
   const names = await prisma.user.findMany({
     where: { id: { in: [...new Set(assignments.map((a) => a.reviewerId))] } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, employeeCode: true },
   });
-  const nameById = new Map(names.map((u) => [u.id, u.name]));
-  const reviewerBySection = new Map(assignments.map((a) => [a.section, a.reviewerId]));
+  const infoById = new Map(names.map((u) => [u.id, u]));
+  // A section may now have several reviewers.
+  const reviewersBySection = new Map<string, Set<string>>();
+  for (const a of assignments) {
+    const set = reviewersBySection.get(a.section) ?? new Set<string>();
+    set.add(a.reviewerId);
+    reviewersBySection.set(a.section, set);
+  }
 
   const proofCount = new Map<string, number>();
   const facultySets = new Map<string, Set<string>>();
@@ -98,21 +105,25 @@ export async function getAssignmentBoard(req: Request, res: Response) {
     }
   }
 
-  // Fold the per-section counts and assignees up into the five groups. A group
-  // counts as held only when all its assigned member sections share one
-  // reviewer; a leftover split assignment (a legacy per-section row) is surfaced
-  // as `mixed` and sits in the pool until the HoD reassigns the whole group.
+  // Fold the per-section counts and assignees up into the five groups. A
+  // reviewer is "on the group" only when they hold EVERY member section of it
+  // (assign/unassign always write all member sections, so this is all-or-none);
+  // a reviewer who holds only some sections (a legacy split row) is surfaced via
+  // `partial` and still listed, so the HoD can see and tidy it.
   const groups = PROOF_GROUPS.map((g) => {
     const facs = new Set<string>();
     let proofs = 0;
-    const reviewerIds = new Set<string>();
+    let fullReviewers: string[] | null = null; // reviewers holding every section
+    const anyReviewers = new Set<string>();     // reviewers holding any section
     for (const section of g.sections) {
       proofs += proofCount.get(section) ?? 0;
       for (const f of facultySets.get(section) ?? []) facs.add(f);
-      const rid = reviewerBySection.get(section);
-      if (rid) reviewerIds.add(rid);
+      const set = reviewersBySection.get(section) ?? new Set<string>();
+      for (const rid of set) anyReviewers.add(rid);
+      fullReviewers = fullReviewers === null ? [...set] : fullReviewers.filter((id) => set.has(id));
     }
-    const single = reviewerIds.size === 1 ? [...reviewerIds][0] : null;
+    const full = fullReviewers ?? [];
+    const toInfo = (id: string) => infoById.get(id) ?? { id, name: 'Unknown reviewer', employeeCode: '' };
     return {
       group: g.group,
       label: g.label,
@@ -120,9 +131,8 @@ export async function getAssignmentBoard(req: Request, res: Response) {
       type: g.type,
       proofCount: proofs,
       facultyCount: facs.size,
-      assignedReviewerId: single,
-      assignedReviewerName: single ? nameById.get(single) ?? null : null,
-      mixed: reviewerIds.size > 1,
+      reviewers: full.map(toInfo),
+      partial: anyReviewers.size > full.length,
     };
   });
   return res.json({ year, reviewers, groups });
@@ -164,10 +174,11 @@ export async function assignProofs(req: Request, res: Response) {
   await prisma.$transaction(async (tx) => {
     for (const departmentId of deptIds) {
       for (const section of sections) {
+        // Additive: this reviewer joins the section; any others already on it stay.
         await tx.proofSectionAssignment.upsert({
-          where: { departmentId_academicYearId_section: { departmentId, academicYearId: year.id, section } },
+          where: { departmentId_academicYearId_section_reviewerId: { departmentId, academicYearId: year.id, section, reviewerId } },
           create: { departmentId, academicYearId: year.id, section, reviewerId, assignedBy: req.user!.id },
-          update: { reviewerId, assignedBy: req.user!.id },
+          update: { assignedBy: req.user!.id },
         });
       }
     }
@@ -184,12 +195,15 @@ export async function assignProofs(req: Request, res: Response) {
 
 const unassignSchema = z.object({
   groups: z.array(z.string().min(1)).min(1),
+  reviewerId: z.string().min(1).optional(),
   academicYearId: z.string().optional(),
 });
 
-// POST /proof-assignments/unassign { groups } — return whole groups to the pool.
+// POST /proof-assignments/unassign { groups, reviewerId? } — with a reviewerId,
+// remove just that reviewer from the groups; without one, clear the groups of
+// every reviewer (return them to the HoD-only pool).
 export async function unassignProofs(req: Request, res: Response) {
-  const { groups, academicYearId } = unassignSchema.parse(req.body);
+  const { groups, reviewerId, academicYearId } = unassignSchema.parse(req.body);
   const deptIds = hodDepartments(req);
   if (!deptIds.length) return res.status(400).json({ error: 'You are not a HoD of any department' });
   const year = await resolveYear(academicYearId);
@@ -200,12 +214,17 @@ export async function unassignProofs(req: Request, res: Response) {
   if (!sections.length) return res.status(400).json({ error: 'Unknown proof group' });
 
   const result = await prisma.proofSectionAssignment.deleteMany({
-    where: { departmentId: { in: deptIds }, academicYearId: year.id, section: { in: sections } },
+    where: {
+      departmentId: { in: deptIds },
+      academicYearId: year.id,
+      section: { in: sections },
+      ...(reviewerId ? { reviewerId } : {}),
+    },
   });
   await prisma.auditLog.create({
     data: {
-      userId: req.user!.id, action: 'PROOF_SECTIONS_UNASSIGNED', entityType: 'User', entityId: req.user!.id,
-      metadata: { groups: uniqueGroups, sections, count: result.count },
+      userId: req.user!.id, action: 'PROOF_SECTIONS_UNASSIGNED', entityType: 'User', entityId: reviewerId ?? req.user!.id,
+      metadata: { groups: uniqueGroups, sections, reviewerId: reviewerId ?? null, count: result.count },
     },
   });
   return res.json({ unassigned: result.count });

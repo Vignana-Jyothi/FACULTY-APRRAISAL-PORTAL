@@ -30,8 +30,8 @@ export default function ProofAssignmentsPage() {
   if (loading) return <div className="text-sm text-ink-muted">Loading...</div>;
   if (!board) return null;
 
-  const unassigned = board.groups.filter((g) => !g.assignedReviewerId);
-  const assigned = board.groups.filter((g) => g.assignedReviewerId);
+  const unassigned = board.groups.filter((g) => g.reviewers.length === 0);
+  const assigned = board.groups.filter((g) => g.reviewers.length > 0);
   const selectedGroups = unassigned.filter((g) => selected.has(g.group)).map((g) => g.group);
 
   const toggle = (k: string) =>
@@ -56,24 +56,41 @@ export default function ProofAssignmentsPage() {
     }
   };
 
-  const reassign = async (group: string, newReviewerId: string) => {
+  // Add another reviewer to a group that already has one (shared workload).
+  const addReviewer = async (group: string, newReviewerId: string) => {
+    if (!newReviewerId) return;
     setBusy(true);
     try {
       await proofAssignmentApi.assign(newReviewerId, [group]);
-      toast.success('Reassigned');
+      toast.success('Reviewer added');
       await load();
     } catch (e: any) {
-      toast.error(e.response?.data?.error ?? 'Reassign failed');
+      toast.error(e.response?.data?.error ?? 'Add failed');
     } finally {
       setBusy(false);
     }
   };
 
-  const unassign = async (group: string) => {
+  // Remove one reviewer from a group (the others stay).
+  const removeReviewer = async (group: string, reviewerId: string) => {
+    setBusy(true);
+    try {
+      await proofAssignmentApi.unassign([group], reviewerId);
+      toast.success('Reviewer removed');
+      await load();
+    } catch (e: any) {
+      toast.error(e.response?.data?.error ?? 'Remove failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Clear the whole group (every reviewer) back to the HoD-only pool.
+  const unassignAll = async (group: string) => {
     setBusy(true);
     try {
       await proofAssignmentApi.unassign([group]);
-      toast.success('Unassigned');
+      toast.success('Group cleared');
       await load();
     } catch (e: any) {
       toast.error(e.response?.data?.error ?? 'Unassign failed');
@@ -114,8 +131,9 @@ export default function ProofAssignmentsPage() {
       <Card className="mb-4">
         <p className="text-sm text-ink-secondary">
           Pick proof groups, choose a reviewer, and Assign — every faculty's proof in that group (now and later)
-          goes to that reviewer. Assigned groups move to the lower list, where you can reassign them to another
-          reviewer or unassign them anytime. All other proof sections are reviewed by the HoD and are not listed here.
+          goes to that reviewer. Assigned groups move to the lower list, where you can <strong>add more reviewers</strong>
+          {' '}to share a heavy workload, remove any one of them, or clear the whole group anytime. All other proof
+          sections are reviewed by the HoD and are not listed here.
         </p>
       </Card>
 
@@ -130,7 +148,7 @@ export default function ProofAssignmentsPage() {
                 <input type="checkbox" checked={selected.has(g.group)} onChange={() => toggle(g.group)} />
                 <span className="flex-1">
                   <span className="text-ink-primary">{g.label}</span>
-                  {g.mixed && <span className="ml-2 text-xs text-amber-600">(split — assign to unify)</span>}
+                  {g.partial && <span className="ml-2 text-xs text-amber-600">(partially assigned — assign to unify)</span>}
                   <span className="block text-xs text-ink-muted">{g.detail}</span>
                 </span>
                 <span className="text-xs text-ink-muted w-48 text-right">{counts(g)}</span>
@@ -171,40 +189,61 @@ export default function ProofAssignmentsPage() {
                 <tr className="text-left text-xs text-ink-muted border-b border-surface-border">
                   <th className="py-2 pr-3">Group</th>
                   <th className="py-2 pr-3">Proofs</th>
-                  <th className="py-2 pr-3">Reviewer</th>
+                  <th className="py-2 pr-3">Reviewers</th>
                   <th className="py-2"></th>
                 </tr>
               </thead>
               <tbody>
-                {assigned.map((g) => (
-                  <tr key={g.group} className="border-b border-surface-border last:border-0">
-                    <td className="py-2 pr-3">
-                      <span className="text-ink-primary">{g.label}</span>
-                      <span className="block text-xs text-ink-muted">{g.detail}</span>
-                    </td>
-                    <td className="py-2 pr-3 text-xs text-ink-muted">{counts(g)}</td>
-                    <td className="py-2 pr-3">
-                      <select
-                        value={g.assignedReviewerId!}
-                        disabled={busy}
-                        onChange={(e) => { if (e.target.value !== g.assignedReviewerId) reassign(g.group, e.target.value); }}
-                        className={selectCls}
-                      >
-                        {!board.reviewers.some((r) => r.id === g.assignedReviewerId) && (
-                          <option value={g.assignedReviewerId!}>{g.assignedReviewerName ?? 'Unknown reviewer'}</option>
-                        )}
-                        {board.reviewers.map((r) => (
-                          <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-2 text-right">
-                      <button type="button" className={btn} disabled={busy} onClick={() => unassign(g.group)}>
-                        Unassign
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {assigned.map((g) => {
+                  const addable = board.reviewers.filter((r) => !g.reviewers.some((x) => x.id === r.id));
+                  return (
+                    <tr key={g.group} className="border-b border-surface-border last:border-0 align-top">
+                      <td className="py-2 pr-3">
+                        <span className="text-ink-primary">{g.label}</span>
+                        <span className="block text-xs text-ink-muted">{g.detail}</span>
+                        {g.partial && <span className="block text-xs text-amber-600">(a reviewer holds only part of this group)</span>}
+                      </td>
+                      <td className="py-2 pr-3 text-xs text-ink-muted">{counts(g)}</td>
+                      <td className="py-2 pr-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {g.reviewers.map((r) => (
+                            <span key={r.id} className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-ink-primary">
+                              {r.name}
+                              <button
+                                type="button"
+                                aria-label={`Remove ${r.name}`}
+                                title={`Remove ${r.name}`}
+                                className="text-ink-muted hover:text-red-600 disabled:opacity-50"
+                                disabled={busy}
+                                onClick={() => removeReviewer(g.group, r.id)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                          {addable.length > 0 && (
+                            <select
+                              value=""
+                              disabled={busy}
+                              onChange={(e) => addReviewer(g.group, e.target.value)}
+                              className={`${selectCls} text-xs py-1`}
+                            >
+                              <option value="">+ Add reviewer…</option>
+                              {addable.map((r) => (
+                                <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2 text-right">
+                        <button type="button" className={btn} disabled={busy} onClick={() => unassignAll(g.group)}>
+                          Clear group
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

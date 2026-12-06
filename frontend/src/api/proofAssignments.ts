@@ -19,9 +19,8 @@ export interface BoardGroup {
   type: ProofType;
   proofCount: number;
   facultyCount: number;
-  assignedReviewerId: string | null;
-  assignedReviewerName: string | null;
-  mixed: boolean;
+  reviewers: BoardReviewer[];
+  partial: boolean;
 }
 
 export interface AssignmentBoard {
@@ -51,8 +50,8 @@ export const proofAssignmentApi = {
     api.get('/proof-assignments', { params: { academicYearId } }).then((r) => r.data),
   assign: (reviewerId: string, groups: string[]): Promise<{ assigned: number; groups: number }> =>
     api.post('/proof-assignments', { reviewerId, groups }).then((r) => r.data),
-  unassign: (groups: string[]): Promise<{ unassigned: number }> =>
-    api.post('/proof-assignments/unassign', { groups }).then((r) => r.data),
+  unassign: (groups: string[], reviewerId?: string): Promise<{ unassigned: number }> =>
+    api.post('/proof-assignments/unassign', { groups, reviewerId }).then((r) => r.data),
   mine: (academicYearId?: string): Promise<MineResponse> =>
     api.get('/proof-assignments/mine', { params: { academicYearId } }).then((r) => r.data),
   backup: (type: ProofType, academicYearId?: string): Promise<Blob> =>

@@ -438,9 +438,13 @@ model ProofSectionAssignment {
   department   Department   @relation("DeptProofSections", fields: [departmentId], references: [id])
   academicYear AcademicYear @relation("YearProofSections", fields: [academicYearId], references: [id])
 
-  @@unique([departmentId, academicYearId, section])
+  // A proof section may now be shared by several reviewers (owner, 2026-12-06:
+  // a HoD can add more reviewers to a group when the workload is heavy), so the
+  // reviewer is part of the key — one row per (section, reviewer).
+  @@unique([departmentId, academicYearId, section, reviewerId])
   @@index([reviewerId])
   @@index([departmentId, academicYearId])
+  @@index([departmentId, academicYearId, section])
 }
 
 model AcademicYear {

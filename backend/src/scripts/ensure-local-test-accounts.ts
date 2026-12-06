@@ -106,9 +106,9 @@ async function main() {
     // Hand the Publications + Patents groups to the reviewer.
     for (const section of sectionsForGroups(GROUPS)) {
       await prisma.proofSectionAssignment.upsert({
-        where: { departmentId_academicYearId_section: { departmentId: dept.id, academicYearId: year.id, section } },
+        where: { departmentId_academicYearId_section_reviewerId: { departmentId: dept.id, academicYearId: year.id, section, reviewerId: rev.id } },
         create: { departmentId: dept.id, academicYearId: year.id, section, reviewerId: rev.id, assignedBy: hod.id },
-        update: { reviewerId: rev.id, assignedBy: hod.id },
+        update: { assignedBy: hod.id },
       });
     }
   }
