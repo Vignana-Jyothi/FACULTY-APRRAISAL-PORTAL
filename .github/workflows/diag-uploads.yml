@@ -1,43 +1,21 @@
-# TEMPORARY read-only diagnostic — finds appraisal proof URLs that have no
-# matching UploadedFile row (the real cause of the 404s). No writes.
+# TEMPORARY read-only diagnostic — owners of the orphaned proof URLs. No writes.
 name: Diag Uploads
 on:
   workflow_dispatch:
 
 jobs:
   diag:
-    name: Inspect proof URLs
+    name: Orphan proof owners
     runs-on: gamma
     steps:
-      - name: Proof URL formats in use
+      - name: Faculty + year + file for each orphan proof
         run: |
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -c \
-            "select substring(url from '^/uploads/[^/]*') as scheme, count(*) from \"ProofVerification\" where url like '/uploads/%' group by 1 order by 2 desc;"
-
-      - name: Internal proof rows vs orphans (no UploadedFile row)
-        run: |
-          echo "== internal (/uploads/...) proof rows =="
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
-            "select count(*) from \"ProofVerification\" where url like '/uploads/%';"
-          echo "== orphan proof rows (url has no matching UploadedFile.filename) =="
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
-            "select count(*) from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\");"
-
-      - name: Sample orphans (url + status + submission)
-        run: |
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -c \
-            "select pv.url, pv.status, pv.\"submissionId\" from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\") limit 15;"
-
-      - name: Do orphan files exist on disk anyway?
-        run: |
-          echo "== for each orphan url, is its filename present on the volume? =="
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
-            "select regexp_replace(pv.url,'^.*/','') from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\") limit 15;" \
-            | tr -d ' ' | while read f; do
-                [ -z "$f" ] && continue
-                if docker exec faculty-aprraisal-portal-backend-1 sh -lc "[ -f /app/uploads/appraisals/'$f' ]"; then
-                  echo "ON-DISK  : $f"
-                else
-                  echo "NOT-FOUND: $f"
-                fi
-              done
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -P pager=off -c \
+            "select u.\"employeeCode\" as code, u.name, d.name as dept, ay.label as year, pv.status, regexp_replace(pv.url,'^.*/','') as file \
+             from \"ProofVerification\" pv \
+             join \"AppraisalSubmission\" s on s.id = pv.\"submissionId\" \
+             join \"User\" u on u.id = s.\"userId\" \
+             left join \"Department\" d on d.id = u.\"departmentId\" \
+             left join \"AcademicYear\" ay on ay.id = s.\"academicYearId\" \
+             where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\") \
+             order by u.name;"
