@@ -2,6 +2,7 @@ import api from './client';
 
 export interface EventFilters { type?: string; scope?: string; dept?: string; q?: string; year?: string }
 export interface EventReportParams extends EventFilters { fields?: string }
+export interface EventConsolidatedParams extends EventReportParams { from?: string; to?: string }
 
 export const eventApi = {
   list: (params?: EventFilters) => api.get('/events', { params }).then((r) => r.data),
@@ -13,4 +14,6 @@ export const eventApi = {
     api.get('/events/report/excel', { params, responseType: 'blob' }).then((r) => r.data),
   reportPdf: (params?: EventReportParams): Promise<Blob> =>
     api.get('/events/report/pdf', { params, responseType: 'blob' }).then((r) => r.data),
+  reportConsolidated: (params?: EventConsolidatedParams): Promise<Blob> =>
+    api.get('/events/report/consolidated-excel', { params, responseType: 'blob' }).then((r) => r.data),
 };

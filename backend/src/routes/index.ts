@@ -212,6 +212,7 @@ router.get('/tracking', authenticate, roleGuard([RoleType.HOD, ...TIER]), tracki
 router.get('/events', authenticate, roleGuard(EVENT_READ), event.listEvents);
 router.get('/events/report/excel', authenticate, roleGuard(EVENT_READ), event.eventsReportExcel);
 router.get('/events/report/pdf', authenticate, roleGuard(EVENT_READ), event.eventsReportPdf);
+router.get('/events/report/consolidated-excel', authenticate, roleGuard(EVENT_READ), event.eventsConsolidatedExcel);
 router.get('/events/:id', authenticate, roleGuard(EVENT_READ), event.getEvent);
 router.post('/events', authenticate, roleGuard(EVENT_MANAGE), event.createEvent);
 router.put('/events/:id', authenticate, roleGuard(EVENT_MANAGE), event.updateEvent);

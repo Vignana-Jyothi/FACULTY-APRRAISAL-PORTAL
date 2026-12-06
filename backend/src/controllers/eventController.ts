@@ -293,6 +293,15 @@ function buildWhere(req: Request): Prisma.DeptEventWhereInput {
     const y = Number(year);
     where.startDate = { gte: new Date(Date.UTC(y, 5, 1)), lt: new Date(Date.UTC(y + 1, 5, 1)) };
   }
+  // Explicit period (consolidated report) — by the event's start date. Overrides
+  // the academic-year filter when both are present.
+  const { from, to } = req.query as Record<string, string | undefined>;
+  if (from || to) {
+    const range: Prisma.DateTimeFilter = {};
+    if (from && !Number.isNaN(Date.parse(from))) range.gte = new Date(`${from}T00:00:00.000Z`);
+    if (to && !Number.isNaN(Date.parse(to))) range.lte = new Date(`${to}T23:59:59.999Z`);
+    if (range.gte || range.lte) where.startDate = range;
+  }
   if (scope === null) {
     if (dept) where.departmentId = dept;
   } else if (dept) {
@@ -479,5 +488,83 @@ export async function eventsReportPdf(req: Request, res: Response) {
   const buf = await renderHtmlToPdf(html, { landscape: headers.length > 6 });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', 'attachment; filename=dept-events.pdf');
+  return res.send(buf);
+}
+
+// GET /events/report/consolidated-excel
+// A period summary: how many events of each type happened between `from` and
+// `to`. A HoD/dept-admin sees only their own department (Type | Count). The
+// institute-wide EVENT_ADMIN sees every department, laid out department-wise as
+// a Type × Department matrix. If the caller also ticked report columns
+// (`fields`), the matching event details for the period are appended below —
+// same idea as the patents/publications reports.
+export async function eventsConsolidatedExcel(req: Request, res: Response) {
+  const scope = eventScope(req);
+  const campus = scope === null;
+  const events = await prisma.deptEvent.findMany({
+    where: buildWhere(req),
+    include: EVENT_INCLUDE,
+    orderBy: EVENT_ORDER,
+  });
+
+  const typeLabel = (e: any): string => (e.type === 'OTHER' ? (e.typeOther || 'Other') : humanize(e.type));
+  const types = [...new Set(events.map(typeLabel))].sort((a, b) => a.localeCompare(b));
+  const from = typeof req.query.from === 'string' ? req.query.from : '';
+  const to = typeof req.query.to === 'string' ? req.query.to : '';
+
+  const aoa: (string | number)[][] = [
+    ['VNRVJIET — Faculty Appraisal Portal'],
+    ['Events Consolidated Report'],
+    [`Period: ${from || '(from start)'} to ${to || '(till date)'}`],
+  ];
+
+  if (!campus) {
+    let deptName = 'Your Department';
+    if (scope && scope.length === 1) {
+      deptName = (await prisma.department.findUnique({ where: { id: scope[0] }, select: { name: true } }))?.name ?? deptName;
+    }
+    const counts = new Map<string, number>();
+    for (const e of events) counts.set(typeLabel(e), (counts.get(typeLabel(e)) ?? 0) + 1);
+    aoa.push([`Department: ${deptName}`], [], ['Event Type', 'Count']);
+    for (const t of types) aoa.push([t, counts.get(t) ?? 0]);
+    aoa.push(['Total', events.length]);
+  } else {
+    // Departments present in the period, ordered by code.
+    const deptMap = new Map<string, string>();
+    for (const e of events) deptMap.set(e.departmentId, e.department?.code || e.department?.name || '—');
+    const depts = [...deptMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    // type -> departmentId -> count
+    const grid = new Map<string, Map<string, number>>();
+    for (const e of events) {
+      const t = typeLabel(e);
+      if (!grid.has(t)) grid.set(t, new Map());
+      const m = grid.get(t)!;
+      m.set(e.departmentId, (m.get(e.departmentId) ?? 0) + 1);
+    }
+    aoa.push(['Scope: All Departments (department-wise)'], [], ['Event Type', ...depts.map((d) => d[1]), 'Total']);
+    for (const t of types) {
+      const m = grid.get(t) ?? new Map<string, number>();
+      const row = depts.map((d) => m.get(d[0]) ?? 0);
+      aoa.push([t, ...row, row.reduce((a, b) => a + b, 0)]);
+    }
+    const colTotals = depts.map((d) => events.filter((e) => e.departmentId === d[0]).length);
+    aoa.push(['Total', ...colTotals, events.length]);
+  }
+
+  // Extra ticked columns → append the event details for the same period.
+  const requested = typeof req.query.fields === 'string' && req.query.fields
+    ? req.query.fields.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (requested.length) {
+    const { headers, rows } = await loadReport(req);
+    aoa.push([], ['Event Details'], headers, ...rows);
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Consolidated');
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename=events-consolidated.xlsx');
   return res.send(buf);
 }

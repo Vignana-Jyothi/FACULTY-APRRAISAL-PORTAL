@@ -412,6 +412,31 @@ export default function EventsPage() {
   const toggleField = (k: string) =>
     setFields((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
+  // Consolidated report period (counts by event type for a date range).
+  const [conFrom, setConFrom] = useState('');
+  const [conTo, setConTo] = useState('');
+  const saveBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
+  const downloadConsolidated = async () => {
+    if (!conFrom || !conTo) { toast.error('Pick both From and To dates'); return; }
+    if (conTo < conFrom) { toast.error('To date must be on or after From date'); return; }
+    setDownloading(true);
+    try {
+      // Ticked columns are optional here — they only add a detail section.
+      const params = { ...filterParams(), from: conFrom, to: conTo, fields: [...fields].join(',') };
+      saveBlob(await eventApi.reportConsolidated(params), 'events-consolidated.xlsx');
+    } catch {
+      toast.error('Download failed');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const download = async (kind: 'excel' | 'pdf') => {
     if (fields.size === 0) { toast.error('Select at least one field'); return; }
     setDownloading(true);
@@ -573,6 +598,27 @@ export default function EventsPage() {
           <button onClick={() => download('pdf')} disabled={downloading} className={btnSecondary}>
             <Download size={14} /> Download PDF
           </button>
+        </div>
+
+        <div className="mt-4 pt-3 border-t border-surface-border">
+          <h3 className="text-xs font-semibold text-ink-primary mb-1">Consolidated Report</h3>
+          <p className="text-xs text-ink-muted mb-2">
+            Counts by event type{isCampus ? ', broken down department-wise,' : ''} for the chosen period.
+            Tick columns above to also append the matching event details.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <label className={labelCls}>From</label>
+              <input type="date" value={conFrom} onChange={(e) => setConFrom(e.target.value)} className={selectCls} />
+            </div>
+            <div>
+              <label className={labelCls}>To</label>
+              <input type="date" min={conFrom || undefined} value={conTo} onChange={(e) => setConTo(e.target.value)} className={selectCls} />
+            </div>
+            <button onClick={downloadConsolidated} disabled={downloading} className={btnSecondary}>
+              <Download size={14} /> Consolidated Report
+            </button>
+          </div>
         </div>
       </Card>
 
