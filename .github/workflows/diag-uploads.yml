@@ -1,35 +1,43 @@
-# TEMPORARY read-only diagnostic — inspects the uploads volume vs the
-# UploadedFile table on the Gamma server. Triggered manually. No writes.
+# TEMPORARY read-only diagnostic — finds appraisal proof URLs that have no
+# matching UploadedFile row (the real cause of the 404s). No writes.
 name: Diag Uploads
 on:
   workflow_dispatch:
 
 jobs:
   diag:
-    name: Inspect uploads volume
+    name: Inspect proof URLs
     runs-on: gamma
     steps:
-      - name: Files on the uploads volume
+      - name: Proof URL formats in use
         run: |
-          echo "== count of files in /app/uploads/appraisals =="
-          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -1 /app/uploads/appraisals 2>/dev/null | wc -l'
-          echo "== first 20 entries =="
-          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -la /app/uploads/appraisals 2>/dev/null | head -20'
-          echo "== whole uploads tree, depth 2 =="
-          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'ls -la /app/uploads 2>/dev/null; echo ---; find /app/uploads -maxdepth 2 -type f 2>/dev/null | wc -l'
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -c \
+            "select substring(url from '^/uploads/[^/]*') as scheme, count(*) from \"ProofVerification\" where url like '/uploads/%' group by 1 order by 2 desc;"
 
-      - name: UploadedFile rows in the database
+      - name: Internal proof rows vs orphans (no UploadedFile row)
         run: |
-          echo "== UploadedFile row count =="
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c 'select count(*) from "UploadedFile";'
-          echo "== 5 most recent filenames =="
-          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c 'select filename, "createdAt" from "UploadedFile" order by "createdAt" desc limit 5;'
+          echo "== internal (/uploads/...) proof rows =="
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
+            "select count(*) from \"ProofVerification\" where url like '/uploads/%';"
+          echo "== orphan proof rows (url has no matching UploadedFile.filename) =="
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
+            "select count(*) from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\");"
 
-      - name: Volume mount + disk
+      - name: Sample orphans (url + status + submission)
         run: |
-          echo "== mounts =="
-          docker inspect faculty-aprraisal-portal-backend-1 --format '{{json .Mounts}}'
-          echo "== df for /app/uploads =="
-          docker exec faculty-aprraisal-portal-backend-1 sh -lc 'df -h /app/uploads'
-          echo "== named volumes =="
-          docker volume ls | grep -i upload || true
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -c \
+            "select pv.url, pv.status, pv.\"submissionId\" from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\") limit 15;"
+
+      - name: Do orphan files exist on disk anyway?
+        run: |
+          echo "== for each orphan url, is its filename present on the volume? =="
+          docker exec faculty-aprraisal-portal-postgres-1 psql -U appraisal_user -d faculty_appraisal -t -c \
+            "select regexp_replace(pv.url,'^.*/','') from \"ProofVerification\" pv where pv.url like '/uploads/%' and regexp_replace(pv.url,'^.*/','') not in (select filename from \"UploadedFile\") limit 15;" \
+            | tr -d ' ' | while read f; do
+                [ -z "$f" ] && continue
+                if docker exec faculty-aprraisal-portal-backend-1 sh -lc "[ -f /app/uploads/appraisals/'$f' ]"; then
+                  echo "ON-DISK  : $f"
+                else
+                  echo "NOT-FOUND: $f"
+                fi
+              done
