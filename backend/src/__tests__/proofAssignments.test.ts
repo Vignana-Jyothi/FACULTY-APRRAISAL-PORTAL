@@ -65,8 +65,8 @@ describe('group-level reviewer assignment', () => {
     expect(res.body.groups).toHaveLength(5);
     const pub = groupRow(res.body, G_PUB);
     const pat = groupRow(res.body, G_PAT);
-    expect(pub.assignedReviewerId).toBeNull();
-    expect(pat.assignedReviewerId).toBeNull();
+    expect(pub.reviewers).toEqual([]);
+    expect(pat.reviewers).toEqual([]);
     expect(pub.proofCount).toBeGreaterThanOrEqual(1); // the journal falls under Publications
     expect(pat.proofCount).toBeGreaterThanOrEqual(1);
     expect(pat.type).toBe('PATENT');
@@ -108,8 +108,8 @@ describe('group-level reviewer assignment', () => {
   it('board now shows the patents group held by R1', async () => {
     if (!ready) return;
     const b = await board();
-    expect(groupRow(b, G_PAT).assignedReviewerId).toBe(r1.id);
-    const unassigned = b.groups.filter((g: any) => !g.assignedReviewerId).map((g: any) => g.group);
+    expect(groupRow(b, G_PAT).reviewers.map((r: any) => r.id)).toContain(r1.id);
+    const unassigned = b.groups.filter((g: any) => g.reviewers.length === 0).map((g: any) => g.group);
     expect(unassigned).not.toContain(G_PAT);
     expect(unassigned).toContain(G_PUB);
   });
@@ -139,25 +139,41 @@ describe('group-level reviewer assignment', () => {
     expect(no.status).toBe(403);
   });
 
-  it('reassigns the patents group from R1 to R2', async () => {
+  it('adds a second reviewer (R2) to the patents group — both hold it', async () => {
     if (!ready) return;
+    // Assigning is additive now: R2 joins the group, R1 stays on (heavy-workload
+    // helpers share the one verification value).
     const re = await assign(r2.id, [G_PAT]);
     expect(re.status).toBe(201);
+    const ids = groupRow(await board(), G_PAT).reviewers.map((r: any) => r.id);
+    expect(ids).toContain(r1.id);
+    expect(ids).toContain(r2.id);
     const r2view = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r2.token));
     expect(r2view.body.proofs.map((p: any) => p.section)).toContain(S_PAT);
     const r1view = await request(app).get(`/api/appraisals/${subId}/proofs`).set(bearer(r1.token));
-    expect(r1view.body.proofs.length).toBe(0);
+    expect(r1view.body.proofs.map((p: any) => p.section)).toContain(S_PAT);
+  });
+
+  it('removes just R1 from the patents group, leaving R2', async () => {
+    if (!ready) return;
+    const un = await request(app).post('/api/proof-assignments/unassign')
+      .set(bearer(hod.token)).send({ groups: [G_PAT], reviewerId: r1.id });
+    expect(un.status).toBe(200);
+    const ids = groupRow(await board(), G_PAT).reviewers.map((r: any) => r.id);
+    expect(ids).not.toContain(r1.id);
+    expect(ids).toContain(r2.id);
+    // R1 no longer holds the section, so can no longer verify its proofs.
     const r1verify = await request(app).post(`/api/appraisals/${subId}/proofs/verify`)
       .set(bearer(r1.token)).send({ url: PAT, status: 'VERIFIED' });
     expect(r1verify.status).toBe(403);
   });
 
-  it('unassigns the group, returning it to the pool', async () => {
+  it('unassigns the group entirely, returning it to the pool', async () => {
     if (!ready) return;
     const un = await request(app).post('/api/proof-assignments/unassign').set(bearer(hod.token)).send({ groups: [G_PAT] });
     expect(un.status).toBe(200);
-    expect(un.body.unassigned).toBe(1);
-    expect(groupRow(await board(), G_PAT).assignedReviewerId).toBeNull();
+    expect(un.body.unassigned).toBeGreaterThanOrEqual(1);
+    expect(groupRow(await board(), G_PAT).reviewers).toEqual([]);
   });
 
   it('HoD analytics shows both publications and patents', async () => {
