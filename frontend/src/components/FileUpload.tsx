@@ -100,7 +100,10 @@ export default function FileUpload({ value, onChange, readOnly, accept = DEFAULT
     const url = value;
     setErr(null);
     onChange(null);
-    if (url) uploadApi.deleteProof(url).catch(() => {}); // best-effort
+    // Best-effort. The server keeps (409) a file a saved appraisal or event
+    // still points at, since this runs before the form is saved and the person
+    // may leave without saving; only an unsaved upload is actually deleted.
+    if (url) uploadApi.deleteProof(url).catch(() => {});
   };
 
   // Open the proof — external links directly, internal files via the

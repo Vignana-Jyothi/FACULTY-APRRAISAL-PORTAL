@@ -21,6 +21,8 @@ backend/uploads/
 
 # Backups from scripts/backup.sh — a full database dump plus every proof file
 backups/
+# Proof files copied out of the Docker volume before a backup (DEPLOYMENT.md)
+uploads-snapshot/
 
 # Logs
 *.log

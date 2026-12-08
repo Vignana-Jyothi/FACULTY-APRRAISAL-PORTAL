@@ -138,3 +138,12 @@ jobs:
       - name: Start containers
         run: docker compose -f docker-compose.prod.yml up -d --build
 
+      # "dependency failed to start ... unhealthy" says nothing about why. The
+      # reason (e.g. the entrypoint's prisma db push stopping on a data-loss
+      # warning — see DEPLOYMENT.md §11) is only in the container's own log.
+      - name: Show container status and backend log on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.prod.yml ps -a
+          docker compose -f docker-compose.prod.yml logs --no-color --tail=80 backend
+
