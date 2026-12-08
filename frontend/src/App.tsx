@@ -27,7 +27,6 @@ import AdminReportsPage from './pages/admin/AdminReportsPage';
 import DeptReportsPage from './pages/reviewer/DeptReportsPage';
 import AnalyticsPage from './pages/reviewer/AnalyticsPage';
 import AnalyticsDetailPage from './pages/reviewer/AnalyticsDetailPage';
-import DeptReviewersPage from './pages/reviewer/DeptReviewersPage';
 import ProofAssignmentsPage from './pages/reviewer/ProofAssignmentsPage';
 import MyProofsPage from './pages/reviewer/MyProofsPage';
 import DeptFeedbackPage from './pages/reviewer/DeptFeedbackPage';
@@ -91,10 +90,9 @@ export default function App() {
 
         {/* Reviewer / HoD — Review Queue merged into Drafts in Review. */}
         <Route path="/reviews" element={<Navigate to="/drafts" replace />} />
-        {/* HoD-only: appoint department reviewers (incharges) in their own dept. */}
-        <Route path="/department/reviewers" element={
-          <ProtectedRoute roles={['HOD']}><DeptReviewersPage /></ProtectedRoute>
-        } />
+        {/* Reviewers management merged into Reviewers & Assignment; keep the old
+            path working for bookmarks. */}
+        <Route path="/department/reviewers" element={<Navigate to="/department/proof-assignments" replace />} />
         <Route path="/department/proof-assignments" element={
           <ProtectedRoute roles={['HOD']}><ProofAssignmentsPage /></ProtectedRoute>
         } />

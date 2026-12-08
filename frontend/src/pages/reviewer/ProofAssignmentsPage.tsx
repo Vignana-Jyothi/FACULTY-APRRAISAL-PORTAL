@@ -1,28 +1,35 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { ShieldCheck } from 'lucide-react';
 import {
   proofAssignmentApi, PROOF_TYPES, TYPE_LABELS,
   type AssignmentBoard, type ProofType,
 } from '../../api/proofAssignments';
+import { deptReviewerApi, type DeptRosterMember } from '../../api/deptReviewers';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
 
-// A HoD hands whole proof GROUPS (Publications, Patents, Projects, Consultancy,
-// Faculty Participation) to department reviewers. A group belongs to exactly one
-// reviewer; unassigned groups stay with the HoD. Every other proof section is
-// HoD-only and is not shown here.
+// Merged reviewer workspace: the HoD both appoints department reviewers and
+// hands them proof GROUPS, in one place. Flow is reviewer-first — pick a member
+// (an existing reviewer, or any faculty, who is granted the reviewer role on the
+// spot), then the side dropdown offers the groups that reviewer does not yet
+// hold, and Assign gives them every faculty's proof in those groups (now and
+// later). A group may be held by several reviewers (shared workload). Every
+// other proof section is HoD-only and is not shown here.
 export default function ProofAssignmentsPage() {
   const [board, setBoard] = useState<AssignmentBoard | null>(null);
+  const [roster, setRoster] = useState<DeptRosterMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [reviewerId, setReviewerId] = useState('');
+  const [memberId, setMemberId] = useState('');
   const [downloading, setDownloading] = useState<ProofType | null>(null);
 
   const load = () =>
-    proofAssignmentApi.getBoard()
-      .then(setBoard)
-      .catch(() => toast.error('Failed to load proof groups'))
+    Promise.all([proofAssignmentApi.getBoard(), deptReviewerApi.list()])
+      .then(([b, r]) => { setBoard(b); setRoster(r); })
+      .catch(() => toast.error('Failed to load reviewers'))
       .finally(() => setLoading(false));
 
   useEffect(() => { load(); }, []);
@@ -30,24 +37,40 @@ export default function ProofAssignmentsPage() {
   if (loading) return <div className="text-sm text-ink-muted">Loading...</div>;
   if (!board) return null;
 
-  const unassigned = board.groups.filter((g) => g.reviewers.length === 0);
   const assigned = board.groups.filter((g) => g.reviewers.length > 0);
-  const selectedGroups = unassigned.filter((g) => selected.has(g.group)).map((g) => g.group);
+  const reviewers = roster.filter((m) => m.isReviewer);
+  const candidates = roster.filter((m) => !m.isReviewer);
+  const selectedGroups = [...selected];
 
-  const toggle = (k: string) =>
+  const chosen = roster.find((m) => m.id === memberId) ?? null;
+  const isNewReviewer = !!chosen && !chosen.isReviewer;
+  // Groups the chosen member does not already hold (a brand-new reviewer holds
+  // none, so all five are offered), minus those already picked.
+  const assignable = memberId
+    ? board.groups.filter((g) => !g.reviewers.some((r) => r.id === memberId) && !selected.has(g.group))
+    : [];
+  const groupLabel = (key: string) => board.groups.find((g) => g.group === key)?.label ?? key;
+
+  const pickMember = (id: string) => { setMemberId(id); setSelected(new Set()); };
+  const addGroup = (k: string) => { if (k) setSelected((prev) => new Set(prev).add(k)); };
+  const removeGroup = (k: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(k)) next.delete(k); else next.add(k);
+      next.delete(k);
       return next;
     });
 
   const assign = async () => {
-    if (!reviewerId || selectedGroups.length === 0) return;
+    if (!memberId || selectedGroups.length === 0) return;
     setBusy(true);
     try {
-      const r = await proofAssignmentApi.assign(reviewerId, selectedGroups);
-      toast.success(`Assigned ${r.groups} group(s)`);
+      // New faculty: grant the reviewer role first (same request path the
+      // backend checks), then hand over the groups.
+      if (isNewReviewer) await deptReviewerApi.add(memberId);
+      const r = await proofAssignmentApi.assign(memberId, selectedGroups);
+      toast.success(isNewReviewer ? `Reviewer added and ${r.groups} group(s) assigned` : `Assigned ${r.groups} group(s)`);
       setSelected(new Set());
+      setMemberId('');
       await load();
     } catch (e: any) {
       toast.error(e.response?.data?.error ?? 'Assign failed');
@@ -99,6 +122,23 @@ export default function ProofAssignmentsPage() {
     }
   };
 
+  // Stand a reviewer down entirely (revoke the role). Their group assignments
+  // are released too, so the groups fall back to the HoD.
+  const standDown = async (m: DeptRosterMember) => {
+    setRemoving(m.id);
+    try {
+      const held = board.groups.filter((g) => g.reviewers.some((r) => r.id === m.id)).map((g) => g.group);
+      for (const group of held) await proofAssignmentApi.unassign([group], m.id);
+      await deptReviewerApi.remove(m.id);
+      toast.success(`${m.name} is no longer a reviewer`);
+      await load();
+    } catch (e: any) {
+      toast.error(e.response?.data?.error ?? 'Change failed');
+    } finally {
+      setRemoving(null);
+    }
+  };
+
   const backup = async (t: ProofType) => {
     setDownloading(t);
     try {
@@ -123,61 +163,88 @@ export default function ProofAssignmentsPage() {
   return (
     <div className="max-w-6xl">
       <PageHeader
-        title="Reviewer Assignment"
-        subtitle={`${assigned.length} of ${board.groups.length} group(s) assigned · ${board.year.label}`}
-        breadcrumbs={[{ label: 'Review Queue', to: '/reviews' }, { label: 'Reviewer Assignment' }]}
+        title="Reviewers & Assignment"
+        subtitle={`${reviewers.length} reviewer(s) · ${assigned.length} of ${board.groups.length} group(s) assigned · ${board.year.label}`}
+        breadcrumbs={[{ label: 'Review Queue', to: '/reviews' }, { label: 'Reviewers & Assignment' }]}
       />
 
       <Card className="mb-4">
         <p className="text-sm text-ink-secondary">
-          Pick proof groups, choose a reviewer, and Assign — every faculty's proof in that group (now and later)
-          goes to that reviewer. Assigned groups move to the lower list, where you can <strong>add more reviewers</strong>
-          {' '}to share a heavy workload, remove any one of them, or clear the whole group anytime. All other proof
-          sections are reviewed by the HoD and are not listed here.
+          Choose a reviewer — or any faculty, who becomes a reviewer automatically — then pick the proof groups they
+          should get and Assign. Every faculty's proof in that group (now and later) goes to them. A group can have
+          several reviewers to share a heavy workload. All other proof sections are reviewed by the HoD.
         </p>
       </Card>
 
+      {/* Reviewer-first assign: pick member, then the side dropdown of groups. */}
       <Card className="mb-4">
-        <div className="text-xs font-medium text-ink-secondary mb-2">Unassigned groups</div>
-        {unassigned.length === 0 ? (
-          <div className="text-sm text-ink-muted">Every group is assigned.</div>
-        ) : (
-          <div className="divide-y divide-surface-border mb-3">
-            {unassigned.map((g) => (
-              <label key={g.group} className="flex items-center gap-3 py-2 text-sm cursor-pointer">
-                <input type="checkbox" checked={selected.has(g.group)} onChange={() => toggle(g.group)} />
-                <span className="flex-1">
-                  <span className="text-ink-primary">{g.label}</span>
-                  {g.partial && <span className="ml-2 text-xs text-amber-600">(partially assigned — assign to unify)</span>}
-                  <span className="block text-xs text-ink-muted">{g.detail}</span>
-                </span>
-                <span className="text-xs text-ink-muted w-48 text-right">{counts(g)}</span>
-              </label>
+        <div className="text-xs font-medium text-ink-secondary mb-2">Assign work to a reviewer</div>
+        <div className="flex flex-wrap items-start gap-2">
+          <div>
+            <label className="block text-[11px] text-ink-muted mb-1">Reviewer</label>
+            <select value={memberId} onChange={(e) => pickMember(e.target.value)} className={`min-w-[240px] ${selectCls}`}>
+              <option value="">Select a reviewer…</option>
+              {reviewers.length > 0 && (
+                <optgroup label="Current reviewers">
+                  {reviewers.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name} ({m.employeeCode})</option>
+                  ))}
+                </optgroup>
+              )}
+              {candidates.length > 0 && (
+                <optgroup label="Add a new reviewer (grants the role)">
+                  {candidates.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name} ({m.employeeCode}){m.designation ? ` — ${m.designation}` : ''}</option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-ink-muted mb-1">Proof groups to assign</label>
+            <select
+              value=""
+              disabled={!memberId || assignable.length === 0}
+              onChange={(e) => addGroup(e.target.value)}
+              className={`min-w-[240px] ${selectCls} disabled:bg-surface-muted disabled:text-ink-muted`}
+            >
+              <option value="">
+                {!memberId ? 'Choose a reviewer first…' : assignable.length === 0 ? 'Holds every group already' : 'Add a group…'}
+              </option>
+              {assignable.map((g) => (
+                <option key={g.group} value={g.group}>{g.label} — {counts(g)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="pt-[22px]">
+            <button
+              type="button"
+              onClick={assign}
+              disabled={busy || !memberId || selectedGroups.length === 0}
+              className="px-3 py-2 rounded bg-primary-600 text-white text-sm hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isNewReviewer ? 'Add reviewer & assign' : 'Assign'}
+            </button>
+          </div>
+        </div>
+
+        {/* Picked groups as removable chips. */}
+        {selectedGroups.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-ink-muted">Assigning:</span>
+            {selectedGroups.map((k) => (
+              <span key={k} className="inline-flex items-center gap-1 rounded-full bg-primary-50 text-primary-700 px-2 py-0.5 text-xs">
+                {groupLabel(k)}
+                <button type="button" aria-label={`Remove ${groupLabel(k)}`} className="hover:text-red-600" onClick={() => removeGroup(k)}>×</button>
+              </span>
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={reviewerId} onChange={(e) => setReviewerId(e.target.value)} className={`min-w-[220px] ${selectCls}`}>
-            <option value="">{board.reviewers.length === 0 ? 'No reviewers in your department' : 'Select reviewer…'}</option>
-            {board.reviewers.map((r) => (
-              <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={assign}
-            disabled={busy || !reviewerId || selectedGroups.length === 0}
-            className="px-3 py-2 rounded bg-primary-600 text-white text-sm hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Assign selected groups
-          </button>
-          <button type="button" className={btn} onClick={() => setSelected(new Set())} disabled={selectedGroups.length === 0}>
-            Clear
-          </button>
-          <span className="text-xs text-ink-muted">{selectedGroups.length} selected</span>
-        </div>
       </Card>
 
+      {/* Assigned groups. */}
       <Card className="mb-4">
         <div className="text-xs font-medium text-ink-secondary mb-2">Assigned groups</div>
         {assigned.length === 0 ? (
@@ -195,7 +262,7 @@ export default function ProofAssignmentsPage() {
               </thead>
               <tbody>
                 {assigned.map((g) => {
-                  const addable = board.reviewers.filter((r) => !g.reviewers.some((x) => x.id === r.id));
+                  const addable = reviewers.filter((r) => !g.reviewers.some((x) => x.id === r.id));
                   return (
                     <tr key={g.group} className="border-b border-surface-border last:border-0 align-top">
                       <td className="py-2 pr-3">
@@ -246,6 +313,35 @@ export default function ProofAssignmentsPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Department reviewers roster (merged from the old Reviewers tab). */}
+      <Card className="mb-4">
+        <div className="text-xs font-medium text-ink-secondary mb-2">Department reviewers</div>
+        {reviewers.length === 0 ? (
+          <div className="text-sm text-ink-muted">No reviewers yet. Assign work to a faculty above to appoint one.</div>
+        ) : (
+          <div className="divide-y divide-surface-border">
+            {reviewers.map((m) => {
+              const groups = board.groups.filter((g) => g.reviewers.some((r) => r.id === m.id));
+              return (
+                <div key={m.id} className="flex items-center gap-3 py-2 text-sm">
+                  <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                  <span className="flex-1">
+                    <span className="text-ink-primary font-medium">{m.name}</span>
+                    <span className="text-ink-muted"> ({m.employeeCode}){m.designation ? ` — ${m.designation}` : ''}</span>
+                    <span className="block text-xs text-ink-muted">
+                      {groups.length === 0 ? 'No groups assigned' : `Holds: ${groups.map((g) => g.label).join(', ')}`}
+                    </span>
+                  </span>
+                  <button type="button" className={btn} disabled={removing === m.id} onClick={() => standDown(m)}>
+                    {removing === m.id ? 'Removing…' : 'Remove reviewer'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>
