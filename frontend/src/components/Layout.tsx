@@ -261,7 +261,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-base">
+    <div className="h-screen overflow-hidden flex flex-col bg-surface-base">
       {/* Mobile hamburger row above BrandHeader */}
       <div className="lg:hidden flex items-center justify-between bg-primary-800 px-3 py-2 border-b border-primary-700">
         <button
@@ -277,7 +277,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       <BrandHeader />
 
-      <div className="flex flex-1 relative">
+      <div className="flex flex-1 relative min-h-0">
         {/* Desktop sidebar */}
         <aside className="hidden lg:flex w-52 bg-surface-card border-r border-surface-border flex-col shrink-0">
           <div className="px-4 py-3 border-b border-surface-border">
@@ -313,7 +313,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Main content */}
-        <main className="flex-1 overflow-auto min-w-0">
+        <main className="flex-1 overflow-auto min-w-0 min-h-0">
           <div className="p-4 sm:p-6 max-w-7xl">{children}</div>
         </main>
       </div>
