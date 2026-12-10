@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { UserPlus, Trash2, ShieldCheck } from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
+import SearchableSelect from '../../components/SearchableSelect';
 import { userApi } from '../../api/users';
 
 interface Role {
@@ -155,18 +156,19 @@ export default function AdminInchargesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-ink-secondary mb-1">User</label>
-              <select value={assignUser} onChange={(e) => setAssignUser(e.target.value)} className={inputCls}>
-                <option value="">Select user…</option>
-                {allUsers
-                  // Only people who belong to the chosen department — the API
-                  // rejects a cross-department assignment outright.
+              <SearchableSelect
+                value={assignUser}
+                onChange={setAssignUser}
+                // Only people who belong to the chosen department — the API
+                // rejects a cross-department assignment outright.
+                options={allUsers
                   .filter((u) => assignDept && u.departmentId === assignDept)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.employeeCode})
-                    </option>
-                  ))}
-              </select>
+                  .map((u) => ({ value: u.id, label: `${u.name} (${u.employeeCode})` }))}
+                placeholder="Select user…"
+                emptyText="No users in this department"
+                aria-label="Select user"
+                className="w-full"
+              />
             </div>
             <div className="flex items-end gap-2">
               <button type="submit" className="text-sm bg-primary-600 text-white px-4 py-2 rounded hover:bg-primary-700">

@@ -8,6 +8,7 @@ import {
 import { deptReviewerApi, type DeptRosterMember } from '../../api/deptReviewers';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
+import SearchableSelect, { type SearchableOption } from '../../components/SearchableSelect';
 
 // Merged reviewer workspace: the HoD both appoints department reviewers and
 // hands them proof GROUPS, in one place. Flow is reviewer-first — pick a member
@@ -44,6 +45,17 @@ export default function ProofAssignmentsPage() {
 
   const chosen = roster.find((m) => m.id === memberId) ?? null;
   const isNewReviewer = !!chosen && !chosen.isReviewer;
+  // Reviewer picker options (searchable): existing reviewers first, then any
+  // faculty who would be granted the role on assign.
+  const reviewerOptions: SearchableOption[] = [
+    ...reviewers.map((m) => ({ value: m.id, label: `${m.name} (${m.employeeCode})`, group: 'Current reviewers' })),
+    ...candidates.map((m) => ({
+      value: m.id,
+      label: `${m.name} (${m.employeeCode})`,
+      hint: m.designation ? `— ${m.designation}` : undefined,
+      group: 'Add a new reviewer (grants the role)',
+    })),
+  ];
   // Groups the chosen member does not already hold (a brand-new reviewer holds
   // none, so all five are offered), minus those already picked.
   const assignable = memberId
@@ -182,23 +194,15 @@ export default function ProofAssignmentsPage() {
         <div className="flex flex-wrap items-start gap-2">
           <div>
             <label className="block text-[11px] text-ink-muted mb-1">Reviewer</label>
-            <select value={memberId} onChange={(e) => pickMember(e.target.value)} className={`min-w-[240px] ${selectCls}`}>
-              <option value="">Select a reviewer…</option>
-              {reviewers.length > 0 && (
-                <optgroup label="Current reviewers">
-                  {reviewers.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name} ({m.employeeCode})</option>
-                  ))}
-                </optgroup>
-              )}
-              {candidates.length > 0 && (
-                <optgroup label="Add a new reviewer (grants the role)">
-                  {candidates.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name} ({m.employeeCode}){m.designation ? ` — ${m.designation}` : ''}</option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            <SearchableSelect
+              value={memberId}
+              onChange={pickMember}
+              options={reviewerOptions}
+              placeholder="Select a reviewer…"
+              emptyText="No faculty match"
+              aria-label="Select a reviewer"
+              className="min-w-[240px]"
+            />
           </div>
 
           <div>
@@ -289,17 +293,16 @@ export default function ProofAssignmentsPage() {
                             </span>
                           ))}
                           {addable.length > 0 && (
-                            <select
+                            <SearchableSelect
                               value=""
                               disabled={busy}
-                              onChange={(e) => addReviewer(g.group, e.target.value)}
-                              className={`${selectCls} text-xs py-1`}
-                            >
-                              <option value="">+ Add reviewer…</option>
-                              {addable.map((r) => (
-                                <option key={r.id} value={r.id}>{r.name} ({r.employeeCode})</option>
-                              ))}
-                            </select>
+                              onChange={(id) => addReviewer(g.group, id)}
+                              options={addable.map((r) => ({ value: r.id, label: `${r.name} (${r.employeeCode})` }))}
+                              placeholder="+ Add reviewer…"
+                              emptyText="No reviewers to add"
+                              aria-label="Add a reviewer to this group"
+                              className="min-w-[200px]"
+                            />
                           )}
                         </div>
                       </td>

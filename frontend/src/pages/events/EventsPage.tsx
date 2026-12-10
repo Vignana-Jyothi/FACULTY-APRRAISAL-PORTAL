@@ -6,6 +6,7 @@ import { userApi } from '../../api/users';
 import { useAuthStore } from '../../store/authStore';
 import PageHeader from '../../components/PageHeader';
 import Card from '../../components/Card';
+import SearchableSelect from '../../components/SearchableSelect';
 import FileUpload from '../../components/FileUpload';
 import { SkeletonTable } from '../../components/Skeleton';
 
@@ -922,16 +923,19 @@ export default function EventsPage() {
                 <div className="space-y-2">
                   {form.coordinatorIds.map((c, i) => (
                     <div key={i} className="flex items-center gap-2">
-                      <select
+                      <SearchableSelect
                         value={c}
-                        onChange={(e) => setForm({ ...form, coordinatorIds: form.coordinatorIds.map((x, j) => (j === i ? e.target.value : x)) })}
-                        className={inputCls}
-                      >
-                        <option value="">— Select Coordinator —</option>
-                        {faculty.map((f) => (
-                          <option key={f.id} value={f.id} disabled={f.id !== c && form.coordinatorIds.includes(f.id)}>{f.name} ({f.employeeCode})</option>
-                        ))}
-                      </select>
+                        onChange={(v) => setForm({ ...form, coordinatorIds: form.coordinatorIds.map((x, j) => (j === i ? v : x)) })}
+                        // Hide coordinators already picked in another row (keep the
+                        // current row's own value) so the same person is not added twice.
+                        options={faculty
+                          .filter((f) => f.id === c || !form.coordinatorIds.includes(f.id))
+                          .map((f) => ({ value: f.id, label: `${f.name} (${f.employeeCode})` }))}
+                        placeholder="— Select Coordinator —"
+                        emptyText="No faculty match"
+                        aria-label="Select coordinator"
+                        className="flex-1"
+                      />
                       <label className="flex items-center gap-1 text-xs text-ink-secondary shrink-0 cursor-pointer" title="Lead / primary coordinator">
                         <input
                           type="radio"

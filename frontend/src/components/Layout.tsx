@@ -282,7 +282,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div className="px-4 py-3 border-b border-surface-border">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Navigation</span>
           </div>
-          <nav className="flex-1 p-2 space-y-0.5">{navItems}</nav>
+          <nav className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">{navItems}</nav>
           <div className="px-3 py-2 border-t border-surface-border">
             <div className="text-[10px] text-ink-subtle">Faculty Appraisal System</div>
           </div>

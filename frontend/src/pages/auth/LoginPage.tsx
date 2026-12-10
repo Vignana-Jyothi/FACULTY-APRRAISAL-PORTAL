@@ -129,7 +129,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" autoComplete="off">
                 <div>
                   <label className="block text-xs font-medium text-ink-secondary mb-1">Employee Code or Email</label>
                   <input
@@ -144,6 +144,7 @@ export default function LoginPage() {
                     })}
                     className="w-full border border-surface-border rounded px-3 py-2 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                     placeholder="FAC001 or you@vnrvjiet.in"
+                    autoComplete="off"
                   />
                   {errors.employeeCode && <p className="text-danger-500 text-xs mt-1">{errors.employeeCode.message}</p>}
                 </div>
@@ -154,6 +155,7 @@ export default function LoginPage() {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       {...register('password')}
+                      autoComplete="new-password"
                       className="w-full border border-surface-border rounded px-3 py-2 pr-10 text-sm bg-surface-base focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                     />
                     <button

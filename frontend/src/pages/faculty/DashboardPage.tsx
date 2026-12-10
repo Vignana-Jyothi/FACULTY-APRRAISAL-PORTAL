@@ -280,7 +280,7 @@ function TargetBar({ t }: { t: TargetStatus }) {
           <h2 className="text-sm font-semibold text-ink-primary">Your Targets — {t.year}</h2>
         </div>
         <span className={`text-xs font-semibold ${done ? 'text-emerald-700' : 'text-ink-secondary'}`}>
-          {t.achieved} / {t.total} met
+          {t.achieved} of {t.total} met
         </span>
       </div>
 
@@ -307,12 +307,18 @@ function TargetBar({ t }: { t: TargetStatus }) {
               <div className="flex items-start justify-between gap-2">
                 <span className="text-xs font-medium text-ink-secondary leading-snug">{r.label}</span>
                 {r.achieved
-                  ? <Check size={15} className="text-emerald-600 shrink-0" />
-                  : <span className="text-[10px] font-semibold text-amber-700 shrink-0">{r.left} to go</span>}
+                  ? <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 shrink-0"><Check size={13} className="text-emerald-600" /> Achieved</span>
+                  : <span className="text-[10px] font-semibold text-amber-700 shrink-0">Not yet</span>}
               </div>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className={`text-xl font-bold ${r.achieved ? 'text-emerald-700' : 'text-ink-primary'}`}>{r.current}</span>
-                <span className="text-xs text-ink-muted">/ {r.required}</span>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-ink-muted">Target</div>
+                  <div className="text-base font-bold text-ink-primary">{r.required}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-ink-muted">Current</div>
+                  <div className={`text-base font-bold ${r.achieved ? 'text-emerald-700' : 'text-ink-primary'}`}>{r.current}</div>
+                </div>
               </div>
               <div className="mt-2 h-1.5 rounded-full bg-surface-muted overflow-hidden">
                 <div className={`h-full rounded-full ${r.achieved ? 'bg-emerald-500' : 'bg-primary-600'}`} style={{ width: `${rpct}%` }} />
