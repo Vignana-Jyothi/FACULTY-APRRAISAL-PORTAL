@@ -17,6 +17,7 @@ import { reviewLockQuarter } from '../services/quarterReview';
 import { normalizePublicationAuthors } from '../utils/publicationAuthors';
 import { wouldWipeDraft } from '../utils/wipeGuard';
 import { submitOpensAt, formatOpensAt } from '../services/submitGate';
+import { pruneDeadProofUrls } from '../utils/proofPointers';
 
 const FULL_INCLUDE = {
   cat1Courses: true,
@@ -235,7 +236,11 @@ export async function getAppraisal(req: Request, res: Response) {
   // When the draft may be submitted (end of the Q4 review window) — the form
   // disables its Submit button until then. Same helper the submit gate uses.
   const opensAt = await submitOpensAt(sub.academicYearId);
-  return res.json({ ...serializeByRole(req, sub), submitOpensAt: opensAt ? opensAt.toISOString() : null });
+  // Self-heal: clear any proof pointer whose file is gone, so the field shows an
+  // empty "Upload proof" slot instead of a link that 404s ("please upload again").
+  const payload = serializeByRole(req, sub);
+  await pruneDeadProofUrls(payload);
+  return res.json({ ...payload, submitOpensAt: opensAt ? opensAt.toISOString() : null });
 }
 
 export async function updateAppraisal(req: Request, res: Response) {
