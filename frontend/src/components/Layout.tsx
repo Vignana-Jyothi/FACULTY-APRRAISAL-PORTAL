@@ -136,6 +136,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     add('/events', 'Events', CalendarDays);
   }
 
+  // EVENT_ADMIN is the institute-wide events + research oversight role: besides
+  // Events it reads the research Reports and the full Analytics window
+  // (publications / patents / projects), campus-wide. No appraisal-write power.
+  if (hasRole('EVENT_ADMIN')) {
+    add('/reports/department', 'Reports', BarChart2);
+    add('/analytics', 'Analytics', PieChart);
+  }
+
   // Tier allocation (dean, special scrutinizer, principal) and the HoD's own
   // department both land on Tracking.
   if (canAllocateTier()) {
@@ -260,7 +268,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-surface-base">
+    <div className="min-h-screen flex flex-col bg-surface-base">
       {/* Mobile hamburger row above BrandHeader */}
       <div className="lg:hidden flex items-center justify-between bg-primary-800 px-3 py-2 border-b border-primary-700">
         <button
@@ -276,13 +284,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       <BrandHeader />
 
-      <div className="flex flex-1 relative min-h-0">
-        {/* Desktop sidebar */}
-        <aside className="hidden lg:flex w-52 bg-surface-card border-r border-surface-border flex-col shrink-0">
+      <div className="flex flex-1 relative">
+        {/* Desktop sidebar — sticky to the viewport so it stays in view while the
+            page scrolls; it grows with its (now click-pinned) dropdowns and
+            scrolls internally only when taller than the screen. The footer sits
+            after this row in normal flow, so it can never overlap the content. */}
+        <aside className="hidden lg:flex w-52 bg-surface-card border-r border-surface-border flex-col shrink-0 sticky top-0 self-start max-h-screen overflow-y-auto">
           <div className="px-4 py-3 border-b border-surface-border">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Navigation</span>
           </div>
-          <nav className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">{navItems}</nav>
+          <nav className="flex-1 p-2 space-y-0.5">{navItems}</nav>
           <div className="px-3 py-2 border-t border-surface-border">
             <div className="text-[10px] text-ink-subtle">Faculty Appraisal System</div>
           </div>
@@ -311,8 +322,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {/* Main content */}
-        <main className="flex-1 overflow-auto min-w-0 min-h-0">
+        {/* Main content — grows with the page; the whole window scrolls (no
+            inner scroll trap), so the footer below always clears the content. */}
+        <main className="flex-1 min-w-0">
           <div className="p-4 sm:p-6 max-w-7xl">{children}</div>
         </main>
       </div>

@@ -1,25 +1,22 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { BarChart2, ChevronDown, Download } from 'lucide-react';
 import { reportApi } from '../api/reports';
 
-// The Reports nav entry as a dropdown: clicking the row opens the report list,
-// hovering opens it on desktop. Each item downloads straight away for the HoD's
-// own department and the open academic year (both inferred server-side when the
-// params are omitted). The two quarter-scoped reports use the inline quarter
-// picker. The row label still navigates to the full Reports page (every filter).
+// The Reports nav entry as a dropdown: clicking the row toggles the report list
+// open and it STAYS open (no hover), so the sidebar grows to fit it. Each item
+// downloads straight away for the HoD's own department and the open academic
+// year (both inferred server-side when the params are omitted). The two
+// quarter-scoped reports use the inline quarter picker. The row label still
+// navigates to the full Reports page (every filter).
 export default function ReportsNavMenu({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [quarter, setQuarter] = useState('Q1');
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const active = location.pathname.startsWith('/reports');
-
-  const hoverOpen = () => { if (closeTimer.current) clearTimeout(closeTimer.current); setOpen(true); };
-  const hoverClose = () => { closeTimer.current = setTimeout(() => setOpen(false), 150); };
 
   const save = (blob: Blob, name: string) => {
     const url = URL.createObjectURL(blob);
@@ -54,7 +51,7 @@ export default function ReportsNavMenu({ onNavigate }: { onNavigate?: () => void
   ];
 
   return (
-    <div className="relative" onMouseEnter={hoverOpen} onMouseLeave={hoverClose}>
+    <div className="relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

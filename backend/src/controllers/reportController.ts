@@ -65,8 +65,13 @@ const analyticsVKey = (section: string, title: string | null | undefined) =>
 // incharge: scoping on [HOD] alone let a REVIEWER past the guard and then
 // handed them an empty report instead of either data or a 403.
 // getCriteriaReport applies the same set.
+// Campus-wide report readers: the dean/principal (CONFIG) and the EVENT_ADMIN,
+// the institute-wide events+research oversight role (no departmentId, so it has
+// no own-department scope to fall back to — it reads every department).
+const campusReader = (user: AuthUser) => hasAnyRole(user, [...CONFIG, RoleType.EVENT_ADMIN]);
+
 function reportUserWhere(user: AuthUser, deptFilter?: string) {
-  if (hasAnyRole(user, CONFIG)) return deptFilter ? { departmentId: deptFilter } : {};
+  if (campusReader(user)) return deptFilter ? { departmentId: deptFilter } : {};
   // HoD and department reviewer are both scoped to their own department. A
   // reviewer only reaches the analytics routes (the other reports stay HoD+),
   // where the result is further narrowed to the proof types assigned to them.
@@ -688,8 +693,10 @@ async function loadTitleGroups(
   const deptFilter = typeof req.query.dept === 'string' ? req.query.dept : undefined;
 
   let departmentId: string | undefined;
-  if (hasAnyRole(user, CONFIG)) {
-    if (!deptFilter) { res.status(400).json({ error: 'Select a department to export' }); return null; }
+  if (campusReader(user)) {
+    // Dean/principal/EVENT_ADMIN read every department. A ?dept filter narrows to
+    // one; with none, the export is the campus-wide aggregate across all depts
+    // (one sheet; the Department / branch columns carry the per-faculty origin).
     departmentId = deptFilter;
   } else {
     const own = deptIdsFor(user, [RoleType.HOD]);
@@ -733,14 +740,17 @@ async function loadTitleGroups(
     }
   }
 
+  // departmentId undefined → campus-wide aggregate (every department).
   const groups = [...byTitle.values()]
-    .filter((g) => g.members.some((m) => m.user.departmentId === departmentId))
+    .filter((g) => !departmentId || g.members.some((m) => m.user.departmentId === departmentId))
     .sort((a, b) => a.title.localeCompare(b.title));
 
   const depts = await prisma.department.findMany({ select: { id: true, name: true, code: true } });
   const deptNames = new Map(depts.map((d) => [d.id, d.name]));
   const deptCodes = new Map(depts.map((d) => [d.id, d.code]));
-  const dept = await prisma.department.findUnique({ where: { id: departmentId }, select: { code: true } });
+  const dept = departmentId
+    ? await prisma.department.findUnique({ where: { id: departmentId }, select: { code: true } })
+    : { code: 'ALL' };
   return { groups, deptNames, deptCodes, dept, yearLabel: year.label };
 }
 
@@ -948,9 +958,10 @@ async function reviewerHeldTypes(userId: string): Promise<Set<ProofType>> {
 async function computeAnalytics(
   user: AuthUser, deptParam: string | undefined, yq: string | undefined,
   typeScope?: Set<ProofType> | null,
+  window?: { from?: string; to?: string },
 ): Promise<{ ok: false; status: number; error: string } | { ok: true; data: any }> {
   const userWhere = reportUserWhere(user, deptParam);
-  const scope = hasAnyRole(user, CONFIG) ? 'campus' : 'department';
+  const scope = campusReader(user) ? 'campus' : 'department';
 
   let year: { id: string; label: string } | null = null;
   if (yq && yq !== 'all') {
@@ -960,17 +971,33 @@ async function computeAnalytics(
     year = await prisma.academicYear.findFirst({ where: { submissionOpen: true }, orderBy: { startDate: 'desc' }, select: { id: true, label: true } });
   }
 
+  // Optional date window on the milestone date of each item (same rule as the
+  // drill-down): an item with no date only counts when no window is set, so a
+  // From/To range reports exactly what happened in that period.
+  const fromD = window?.from ? new Date(window.from) : null;
+  const toD = window?.to ? new Date(`${window.to}T23:59:59.999`) : null;
+  const hasRange = !!(fromD || toD);
+  const inRange = (d: any): boolean => {
+    if (!d) return !hasRange;
+    const dt = new Date(d);
+    if (fromD && dt < fromD) return false;
+    if (toD && dt > toD) return false;
+    return true;
+  };
+  const projDate = (r: any) => (r.status === 'APPLIED' ? r.dateOfApplication : (r.dateOfGrant ?? r.dateOfApplication));
+  const patentInWindow = (r: any) => !hasRange || [r.dateOfFiling, r.dateOfPub, r.dateOfGrant].some(inRange);
+
   const subs = await prisma.appraisalSubmission.findMany({
     where: { ...(year ? { academicYearId: year.id } : {}), user: userWhere },
     include: {
       user: { select: { id: true, name: true, departmentId: true, department: { select: { code: true, name: true } } } },
-      cat2Journals: { select: { title: true, status: true, indexed: true, quartile: true } },
-      cat2Conferences: { select: { title: true, status: true, indexed: true } },
-      cat2ConfBookChapters: { select: { title: true, indexed: true } }, // no status field; published when indexed
+      cat2Journals: { select: { title: true, status: true, indexed: true, quartile: true, dateOfPub: true } },
+      cat2Conferences: { select: { title: true, status: true, indexed: true, dateOfPub: true } },
+      cat2ConfBookChapters: { select: { title: true, indexed: true } }, // no status/date field; published when indexed
       cat2BookChapters: { select: { id: true, title: true } },
       cat2Books: { select: { id: true, title: true } },
-      cat2Patents: { select: { title: true, status: true } },
-      cat2Projects: { select: { id: true, title: true } },
+      cat2Patents: { select: { title: true, status: true, dateOfFiling: true, dateOfPub: true, dateOfGrant: true } },
+      cat2Projects: { select: { id: true, title: true, status: true, dateOfApplication: true, dateOfGrant: true } },
       proofVerifications: { select: { section: true, item: true, status: true } },
     },
     orderBy: { submissionNumber: 'desc' },
@@ -1008,14 +1035,16 @@ async function computeAnalytics(
     const deptCode = u.department?.code ?? '—';
     const deptName = u.department?.name ?? 'Unassigned';
     const vk = verifiedKeySet((s as any).proofVerifications ?? []);
-    const journals = (s as any).cat2Journals.filter((r: any) => isPub(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.journals, r.title)));
-    const confs = (s as any).cat2Conferences.filter((r: any) => isPub(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.conferences, r.title)));
-    const confBooks = (s as any).cat2ConfBookChapters.filter((r: any) => isPub(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.confBookChapters, r.title)));
-    const bookCh = (s as any).cat2BookChapters.filter((r: any) => vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))).length;
-    const books = (s as any).cat2Books.filter((r: any) => vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))).length;
-    const patentRows = (s as any).cat2Patents.filter((r: any) => vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.patents, r.title)));
+    const journals = (s as any).cat2Journals.filter((r: any) => isPub(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.journals, r.title)));
+    const confs = (s as any).cat2Conferences.filter((r: any) => isPub(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.conferences, r.title)));
+    // Conf book chapters / book chapters / books carry no milestone date, so a
+    // date window (hasRange) excludes them — matched by inRange(null).
+    const confBooks = (s as any).cat2ConfBookChapters.filter((r: any) => isPub(r) && inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.confBookChapters, r.title)));
+    const bookCh = (s as any).cat2BookChapters.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))).length;
+    const books = (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))).length;
+    const patentRows = (s as any).cat2Patents.filter((r: any) => patentInWindow(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.patents, r.title)));
     const patents = patentRows.length;
-    const projects = (s as any).cat2Projects.filter((r: any) => vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title))).length;
+    const projects = (s as any).cat2Projects.filter((r: any) => inRange(projDate(r)) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title))).length;
     const pubs = journals.length + confs.length + confBooks.length + bookCh + books;
 
     totals.journals += journals.length;
@@ -1126,11 +1155,16 @@ async function computeAnalytics(
   };
 }
 
+const analyticsWindow = (req: Request) => ({
+  from: typeof req.query.from === 'string' && req.query.from ? req.query.from : undefined,
+  to: typeof req.query.to === 'string' && req.query.to ? req.query.to : undefined,
+});
+
 export async function getAnalytics(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
   const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
-  const r = await computeAnalytics(req.user!, deptParam, yq, scope);
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req));
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   return res.json(r.data);
 }
@@ -1141,7 +1175,7 @@ export async function exportAnalyticsExcel(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
   const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
-  const r = await computeAnalytics(req.user!, deptParam, yq, scope);
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req));
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   const d = r.data;
   const t = d.totals;
@@ -1205,7 +1239,7 @@ async function computeAnalyticsDetail(
   p: { type: DetailType; from?: string; to?: string; status?: string; deptParam?: string; yq?: string },
 ): Promise<{ ok: false; status: number; error: string } | { ok: true; data: any }> {
   const userWhere = reportUserWhere(user, p.deptParam);
-  const scope = hasAnyRole(user, CONFIG) ? 'campus' : 'department';
+  const scope = campusReader(user) ? 'campus' : 'department';
 
   let year: { id: string; label: string } | null = null;
   if (p.yq && p.yq !== 'all') {

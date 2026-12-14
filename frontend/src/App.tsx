@@ -52,6 +52,10 @@ const TRACKING = ['DEAN', 'SPECIAL_SCRUTINIZER', 'PRINCIPAL'] as const;
 // DEPT_CONTENT_READ, which includes the dean. The dean's rows come back
 // institute-wide and stripped of Cat 6 / the /550 total.
 const DEPT_REPORTS = ['HOD', 'DEAN', 'PRINCIPAL'] as const;
+// Report + analytics VIEW pages. Same readers as DEPT_REPORTS plus EVENT_ADMIN,
+// the institute-wide events+research oversight role (campus-scoped server-side).
+// Kept separate from DEPT_REPORTS so EVENT_ADMIN is not admitted to proof-verify.
+const REPORT_VIEW = ['HOD', 'DEAN', 'PRINCIPAL', 'EVENT_ADMIN'] as const;
 // The red list is the department's proof workflow, not a tracking view. The
 // people who chase a faculty's rejected proofs are the HoD and the incharge
 // reviewer; the principal reads it institute-wide.
@@ -134,17 +138,17 @@ export default function App() {
           <ProtectedRoute roles={[...DEPT_REPORTS, 'REVIEWER']}><ProofVerifyPage /></ProtectedRoute>
         } />
         <Route path="/reports/department" element={
-          <ProtectedRoute roles={DEPT_REPORTS}><DeptReportsPage /></ProtectedRoute>
+          <ProtectedRoute roles={REPORT_VIEW}><DeptReportsPage /></ProtectedRoute>
         } />
         {/* Analytics dashboard — HoD (own dept), dean/principal (campus). A
             department reviewer no longer gets this full dashboard; they reach a
             single per-type report window from "Proofs to Review" instead. */}
         <Route path="/analytics" element={
-          <ProtectedRoute roles={['HOD', 'DEAN', 'PRINCIPAL']}><AnalyticsPage /></ProtectedRoute>
+          <ProtectedRoute roles={REPORT_VIEW}><AnalyticsPage /></ProtectedRoute>
         } />
         {/* Analytics drill-downs: date + status filtered publications/patents/projects. */}
         <Route path="/analytics/:type" element={
-          <ProtectedRoute roles={DEPT_REPORTS}><AnalyticsDetailPage /></ProtectedRoute>
+          <ProtectedRoute roles={REPORT_VIEW}><AnalyticsDetailPage /></ProtectedRoute>
         } />
         <Route path="/red-list" element={
           <ProtectedRoute roles={RED_LIST}><RedListPage /></ProtectedRoute>

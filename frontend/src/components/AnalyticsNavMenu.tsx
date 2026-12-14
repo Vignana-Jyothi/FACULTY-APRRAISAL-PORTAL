@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { PieChart, ChevronDown, BookOpen, Award, Briefcase, LayoutDashboard } from 'lucide-react';
 
 // The Analytics nav entry as a dropdown: the row links to the overview dashboard;
-// hovering (or clicking the chevron) reveals the per-type drill-downs, each a
-// filtered view (date window + status) of publications / patents / projects.
+// clicking the chevron toggles the per-type drill-downs open and they STAY open
+// (no hover), so the sidebar grows to fit them — each a filtered view (date
+// window + status) of publications / patents / projects.
 const ITEMS: { to: string; label: string; Icon: any }[] = [
   { to: '/analytics', label: 'Overview', Icon: LayoutDashboard },
   { to: '/analytics/publications', label: 'Publications', Icon: BookOpen },
@@ -15,14 +16,10 @@ const ITEMS: { to: string; label: string; Icon: any }[] = [
 export default function AnalyticsNavMenu({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
   const [open, setOpen] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const active = location.pathname.startsWith('/analytics');
 
-  const hoverOpen = () => { if (closeTimer.current) clearTimeout(closeTimer.current); setOpen(true); };
-  const hoverClose = () => { closeTimer.current = setTimeout(() => setOpen(false), 150); };
-
   return (
-    <div className="relative" onMouseEnter={hoverOpen} onMouseLeave={hoverClose}>
+    <div className="relative">
       <div className={`flex items-center rounded text-sm font-medium transition-colors ${
         active ? 'bg-primary-50 text-primary-700 border-l-2 border-primary-600 -ml-px'
                : 'text-ink-secondary hover:bg-surface-muted hover:text-ink-primary'

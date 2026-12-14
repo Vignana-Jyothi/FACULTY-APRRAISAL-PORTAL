@@ -30,10 +30,11 @@ export const reportApi = {
   projectsExcel: (params?: { dept?: string; academicYearId?: string }): Promise<Blob> =>
     api.get('/reports/projects-excel', { params, responseType: 'blob' }).then((r) => r.data),
   // Analytics dashboard aggregates (HoD = own dept, dean/principal = campus).
-  analytics: (params?: { academicYearId?: string; dept?: string }): Promise<AnalyticsData> =>
+  // Optional from/to window counts items by their milestone date.
+  analytics: (params?: { academicYearId?: string; dept?: string; from?: string; to?: string }): Promise<AnalyticsData> =>
     api.get('/reports/analytics', { params }).then((r) => r.data),
   // The same analytics numbers as a multi-sheet workbook.
-  analyticsExcel: (params?: { academicYearId?: string; dept?: string }): Promise<Blob> =>
+  analyticsExcel: (params?: { academicYearId?: string; dept?: string; from?: string; to?: string }): Promise<Blob> =>
     api.get('/reports/analytics-excel', { params, responseType: 'blob' }).then((r) => r.data),
   // Drill-down: one type filtered by date window + status (items + charts).
   analyticsDetail: (params: AnalyticsDetailParams): Promise<AnalyticsDetail> =>

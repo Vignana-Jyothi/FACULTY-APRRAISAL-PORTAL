@@ -25,18 +25,24 @@ function ChartCard({ title, children, className = '' }: { title: string; childre
 }
 
 export default function AnalyticsPage() {
-  const seesAllDepts = useAuthStore((s) => s.hasAnyRole(INSTITUTE_READ_ROLES));
+  // Dean/principal (INSTITUTE_READ) and EVENT_ADMIN read campus-wide, so they get
+  // the department picker; a HoD/reviewer is scoped to their own department.
+  const seesAllDepts = useAuthStore((s) => s.hasAnyRole([...INSTITUTE_READ_ROLES, 'EVENT_ADMIN']));
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [years, setYears] = useState<{ id: string; label: string }[]>([]);
   const [departments, setDepartments] = useState<{ id: string; name: string; code: string }[]>([]);
   const [yearSel, setYearSel] = useState(''); // '' = current open year, 'all' = every year, else an id
   const [deptSel, setDeptSel] = useState('');
+  const [from, setFrom] = useState(''); // optional date window (milestone date)
+  const [to, setTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
 
   const params = () => ({
     ...(yearSel === '' ? {} : { academicYearId: yearSel }),
     ...(seesAllDepts && deptSel ? { dept: deptSel } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
   });
 
   const download = async () => {
@@ -67,7 +73,8 @@ export default function AnalyticsPage() {
       .then(setData)
       .catch(() => toast.error('Failed to load analytics'))
       .finally(() => setLoading(false));
-  }, [yearSel, deptSel, seesAllDepts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yearSel, deptSel, from, to, seesAllDepts]);
 
   const t = data?.totals;
   const showDeptChart = (data?.byDepartment.length ?? 0) > 1;
@@ -103,6 +110,33 @@ export default function AnalyticsPage() {
               <option value="all">All years</option>
               {years.map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
             </select>
+            {/* Optional date window — counts items by their milestone date (publication /
+                patent filing-publication-grant / project application-grant). */}
+            <div className="flex items-center gap-1.5">
+              <label className="text-xs text-ink-muted" htmlFor="an-from">From</label>
+              <input
+                id="an-from" type="date" value={from} max={to || undefined}
+                onChange={(e) => setFrom(e.target.value)}
+                aria-label="From date"
+                className="border border-surface-border rounded px-2 py-2 text-sm bg-surface-base"
+              />
+              <label className="text-xs text-ink-muted" htmlFor="an-to">To</label>
+              <input
+                id="an-to" type="date" value={to} min={from || undefined}
+                onChange={(e) => setTo(e.target.value)}
+                aria-label="To date"
+                className="border border-surface-border rounded px-2 py-2 text-sm bg-surface-base"
+              />
+              {(from || to) && (
+                <button
+                  type="button"
+                  onClick={() => { setFrom(''); setTo(''); }}
+                  className="text-xs text-primary-700 hover:underline px-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
             <button
               onClick={download}
               disabled={downloading || loading}

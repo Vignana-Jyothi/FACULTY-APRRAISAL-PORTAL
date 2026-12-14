@@ -266,34 +266,39 @@ router.post('/admin/appraisals/:id/assign-reviewer', authenticate, roleGuard(CON
 router.get('/oversight/summary', authenticate, roleGuard(CONFIG), oversight.getOversightSummary);
 
 // Reports — HoD for their own department, dean and principal institute-wide.
-router.get('/reports/department', authenticate, roleGuard(DEPT_CONTENT_READ), report.getDeptReport);
-router.get('/reports/criteria', authenticate, roleGuard(DEPT_CONTENT_READ), report.getCriteriaReport);
+// EVENT_ADMIN is the institute-wide events+research oversight role: it reads the
+// reports and analytics across every department (campus scope in the controller
+// via reportUserWhere), but holds no appraisal-write or configuration power.
+const REPORT_READ = [...DEPT_CONTENT_READ, RoleType.EVENT_ADMIN];
+const ANALYTICS_READ = [...DEPT_CONTENT_READ, RoleType.REVIEWER, RoleType.EVENT_ADMIN];
+router.get('/reports/department', authenticate, roleGuard(REPORT_READ), report.getDeptReport);
+router.get('/reports/criteria', authenticate, roleGuard(REPORT_READ), report.getCriteriaReport);
 router.get('/reports/institute', authenticate, roleGuard(CONFIG), report.getInstituteReport);
-router.get('/reports/export', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportReport);
+router.get('/reports/export', authenticate, roleGuard(REPORT_READ), report.exportReport);
 // Per-department appraisal Excel in the institute's output format. HoD exports
 // their own dept (Tier/Eligibility hidden); dean/principal pick any dept and
 // get those two columns. Controller enforces the dept scope.
-router.get('/reports/appraisal-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportAppraisalExcel);
+router.get('/reports/appraisal-excel', authenticate, roleGuard(REPORT_READ), report.exportAppraisalExcel);
 // Per-department quarterly review summary PDF (snapshot + issued HoD feedback).
 // HoD exports their own dept; dean/principal pick any. Controller enforces scope.
-router.get('/reports/quarterly-summary', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportQuarterlyDeptPdf);
+router.get('/reports/quarterly-summary', authenticate, roleGuard(REPORT_READ), report.exportQuarterlyDeptPdf);
 // Quarterly summary (Excel): Emp ID, Name, Targets Achieved, HoD Review — per dept + quarter.
-router.get('/reports/iqac-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportIqacQuarterlyExcel);
+router.get('/reports/iqac-excel', authenticate, roleGuard(REPORT_READ), report.exportIqacQuarterlyExcel);
 // Publications (Excel): one row per publication across all 2.1 types, every IQAC field.
-router.get('/reports/publications-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPublicationsExcel);
-router.get('/reports/patents-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportPatentsExcel);
-router.get('/reports/projects-excel', authenticate, roleGuard(DEPT_CONTENT_READ), report.exportProjectsExcel);
+router.get('/reports/publications-excel', authenticate, roleGuard(REPORT_READ), report.exportPublicationsExcel);
+router.get('/reports/patents-excel', authenticate, roleGuard(REPORT_READ), report.exportPatentsExcel);
+router.get('/reports/projects-excel', authenticate, roleGuard(REPORT_READ), report.exportProjectsExcel);
 // Analytics dashboard: aggregated research output (HoD = own dept, dean/principal
-// = campus). A department REVIEWER is allowed too, narrowed inside the handler
-// to the proof types assigned to them.
-router.get('/reports/analytics', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.getAnalytics);
+// /EVENT_ADMIN = campus). A department REVIEWER is allowed too, narrowed inside
+// the handler to the proof types assigned to them.
+router.get('/reports/analytics', authenticate, roleGuard(ANALYTICS_READ), report.getAnalytics);
 // Analytics as a workbook (summary + by department / faculty / indexing / type).
-router.get('/reports/analytics-excel', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.exportAnalyticsExcel);
+router.get('/reports/analytics-excel', authenticate, roleGuard(ANALYTICS_READ), report.exportAnalyticsExcel);
 // Analytics drill-down: one type (publications|patents|projects) filtered by date + status.
 // A reviewer may open a drill-down only for a type they hold — the controller
 // enforces the held-type gate (403 otherwise); here REVIEWER is merely admitted.
-router.get('/reports/analytics-detail', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.getAnalyticsDetail);
-router.get('/reports/analytics-detail-excel', authenticate, roleGuard([...DEPT_CONTENT_READ, RoleType.REVIEWER]), report.exportAnalyticsDetailExcel);
+router.get('/reports/analytics-detail', authenticate, roleGuard(ANALYTICS_READ), report.getAnalyticsDetail);
+router.get('/reports/analytics-detail-excel', authenticate, roleGuard(ANALYTICS_READ), report.exportAnalyticsDetailExcel);
 
 // Admin: email notifications. A DEPT_ADMIN may READ the queue (scoped to their
 // department's recipients in the controller); retrying and manually triggering
