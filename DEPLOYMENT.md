@@ -213,7 +213,7 @@ B=backups/<stamp>
 docker compose -f docker-compose.prod.yml up -d postgres
 docker compose -f docker-compose.prod.yml exec -T postgres \
   pg_restore -U appraisal_user -d faculty_appraisal --clean --if-exists --no-owner < $B/db.dump
-mkdir -p backend/uploads && tar -xzf $B/uploads.tar.gz -C backend/uploads
+mkdir -p backend/uploads && docker compose -f docker-compose.prod.yml exec -T backend tar -xzf - -C /app/uploads < $B/uploads.tar.gz
 docker compose -f docker-compose.prod.yml up -d --build backend frontend
 ```
 
@@ -337,34 +337,50 @@ docker compose -f docker-compose.prod.yml exec backend node -e "console.log(new 
 
 ## 10. Backups and restore
 
-Proof files live on disk in `backend/uploads` (mounted at `/app/uploads`,
-`UPLOAD_DIR`), **not** in PostgreSQL. A database dump on its own restores rows
+Proof files live on disk in the folder the backend mounts at `/app/uploads`
+(`UPLOAD_DIR`) — in production a Docker **named volume**, not a folder in the
+repo — and **not** in PostgreSQL. A database dump on its own restores rows
 pointing at files that no longer exist, so back both up together:
 
 ```bash
 scripts/backup.sh
 ```
 
+Run it on the Docker host as a user in the `docker` group. There is nothing to
+configure and no `sudo`: it finds the stack from the compose labels Docker
+already carries, takes the uploads location from the backend container's own
+mount, and reads the database name and user from the Postgres container. A
+renamed compose project, a moved checkout or a changed `UPLOAD_DIR` therefore
+needs no edit here. When the uploads sit in a named volume — whose host path
+under `/var/lib/docker` is readable only by root — it streams the archive out
+of the container instead of reading that path.
+
 This writes `backups/<timestamp>/` containing `db.dump` (pg_dump custom format),
 `uploads.tar.gz`, and a `MANIFEST` with checksums plus a cross-check of every
-proof row against the archived files. It refuses to run if the uploads folder is
-missing, never leaves a half-written backup under a final name, and prunes
+proof row against the archived files. It refuses to run if it cannot reach the
+proof files, never leaves a half-written backup under a final name, and prunes
 backups older than `KEEP_DAYS` (default 14) only after a successful run. The
-other settings (`BACKUP_DIR`, `UPLOADS_PATH`, `COMPOSE_FILE`, `DATABASE_URL`,
-`PG_BIN`) are at the top of the script.
+other settings (`BACKUP_DIR`, `UPLOADS_PATH`, `COMPOSE_FILE`, `BACKEND_SERVICE`,
+`DB_SERVICE`, `DATABASE_URL`, `PG_BIN`) are at the top of the script. Set
+`UPLOADS_PATH` only to archive some other folder; left unset, the live one is
+found for you.
 
-Schedule it nightly on the host:
+Schedule it nightly on the host — the cron line needs no environment of its own:
 
 ```cron
 0 2 * * * /srv/faculty-appraisal/scripts/backup.sh >> /srv/faculty-appraisal/backups/backup.log 2>&1
 ```
 
+Read the MANIFEST of the first scheduled run: `uploads.tar.gz … N files` with
+**N above zero**, and `proof rows … 0 with no file in the archive`. Zero files
+means the job archived an empty folder — the one failure mode that otherwise
+passes unnoticed, because the database half still looks healthy.
+
 `backups/` is git-ignored — it holds every account's password hash. **Copy it
 off the machine** as well; a backup on the same disk does not survive the disk.
 
-> The script's compose mode and the commands below have not yet been run on a
-> Docker host (only the direct-database mode was tested). Do the drill once
-> before relying on them.
+> The restore commands below have not yet been run on a Docker host. Do the
+> drill once before relying on them.
 
 ### Restore drill (does not touch live data)
 
