@@ -1228,6 +1228,91 @@ export async function exportAnalyticsExcel(req: Request, res: Response) {
   return res.send(buf);
 }
 
+// GET /reports/analytics-summary-excel?academicYearId=&dept= — one row per
+// academic year with the research-output counts (publications split by category,
+// patents, projects). With a year selected, just that year's row; otherwise
+// every year in scope, oldest first, plus a Total row. Same scope + published-
+// rules as the analytics dashboard.
+export async function exportAnalyticsSummaryExcel(req: Request, res: Response) {
+  const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
+  const yq = typeof req.query.academicYearId === 'string' && req.query.academicYearId ? req.query.academicYearId : undefined;
+  const userWhere = reportUserWhere(req.user!, deptParam);
+  const scope = campusReader(req.user!) ? 'campus' : 'department';
+
+  // Pure reviewers only see the research types they hold.
+  const held = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
+  const wants = (t: ProofType) => !held || held.has(t);
+
+  let year: { id: string; label: string } | null = null;
+  if (yq) {
+    year = await prisma.academicYear.findUnique({ where: { id: yq }, select: { id: true, label: true } });
+    if (!year) return res.status(404).json({ error: 'Academic year not found' });
+  }
+
+  const subs = await prisma.appraisalSubmission.findMany({
+    where: { ...(year ? { academicYearId: year.id } : {}), user: userWhere },
+    include: {
+      academicYear: { select: { id: true, label: true, startDate: true } },
+      cat2Journals: { select: { status: true, indexed: true } },
+      cat2Conferences: { select: { status: true, indexed: true } },
+      cat2ConfBookChapters: { select: { indexed: true } },
+      cat2BookChapters: { select: { id: true } },
+      cat2Books: { select: { id: true } },
+      cat2Patents: { select: { id: true } },
+      cat2Projects: { select: { id: true } },
+    },
+    orderBy: { submissionNumber: 'desc' },
+  });
+
+  // One submission per faculty per year (prefer approved, else newest).
+  const picked = new Map<string, (typeof subs)[number]>();
+  for (const s of subs) {
+    const key = `${s.userId}:${s.academicYearId}`;
+    const cur = picked.get(key);
+    if (!cur || (cur.status !== SubmissionStatus.APPROVED && s.status === SubmissionStatus.APPROVED)) picked.set(key, s);
+  }
+
+  const isPub = (r: { status: string | null; indexed: string }) =>
+    r.status === 'PUBLISHED' || r.status === 'INDEXED' || (r.status == null && r.indexed !== 'NONE');
+
+  type Row = { label: string; startDate: Date; journals: number; conferences: number; confBookChapters: number; bookChapters: number; books: number; patents: number; projects: number };
+  const byYear = new Map<string, Row>();
+  for (const s of picked.values()) {
+    const ay = s.academicYear;
+    const row = byYear.get(ay.id) ?? { label: ay.label, startDate: ay.startDate, journals: 0, conferences: 0, confBookChapters: 0, bookChapters: 0, books: 0, patents: 0, projects: 0 };
+    if (wants('PUBLICATION' as ProofType)) {
+      row.journals += s.cat2Journals.filter(isPub).length;
+      row.conferences += s.cat2Conferences.filter(isPub).length;
+      row.confBookChapters += s.cat2ConfBookChapters.filter((r) => r.indexed !== 'NONE').length;
+      row.bookChapters += s.cat2BookChapters.length;
+      row.books += s.cat2Books.length;
+    }
+    if (wants('PATENT' as ProofType)) row.patents += s.cat2Patents.length;
+    if (wants('PROJECT' as ProofType)) row.projects += s.cat2Projects.length;
+    byYear.set(ay.id, row);
+  }
+
+  const ordered = [...byYear.values()].sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+  const pubTotal = (r: Row) => r.journals + r.conferences + r.confBookChapters + r.bookChapters + r.books;
+  const header = ['Academic Year', 'Journals', 'Conferences', 'Conf. Book Chapters', 'Book Chapters', 'Books', 'Publications (total)', 'Patents', 'Projects'];
+  const dataRows = ordered.map((r) => [r.label, r.journals, r.conferences, r.confBookChapters, r.bookChapters, r.books, pubTotal(r), r.patents, r.projects]);
+  // Total row across every year shown (omit when a single year is selected).
+  if (ordered.length > 1) {
+    const sum = (f: (r: Row) => number) => ordered.reduce((n, r) => n + f(r), 0);
+    dataRows.push(['Total', sum((r) => r.journals), sum((r) => r.conferences), sum((r) => r.confBookChapters), sum((r) => r.bookChapters), sum((r) => r.books), sum(pubTotal), sum((r) => r.patents), sum((r) => r.projects)]);
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+  ws['!cols'] = [18, 10, 12, 18, 14, 8, 18, 10, 10].map((wch) => ({ wch }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Research Counts');
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const fname = `analytics-summary-${scope}-${year?.label ?? 'all-years'}.xlsx`.replace(/\s+/g, '_');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename=${fname}`);
+  return res.send(buf);
+}
+
 // ── Analytics drill-down: one research type (publications | patents | projects),
 // filtered by a date window + status. Returns the matching items (for a table)
 // and type-specific chart aggregates computed over just those items. The date a

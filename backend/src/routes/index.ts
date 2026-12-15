@@ -294,6 +294,9 @@ router.get('/reports/projects-excel', authenticate, roleGuard(REPORT_READ), repo
 router.get('/reports/analytics', authenticate, roleGuard(ANALYTICS_READ), report.getAnalytics);
 // Analytics as a workbook (summary + by department / faculty / indexing / type).
 router.get('/reports/analytics-excel', authenticate, roleGuard(ANALYTICS_READ), report.exportAnalyticsExcel);
+// Year-wise aggregate counts (publications by category, patents, projects); all
+// years or the selected one.
+router.get('/reports/analytics-summary-excel', authenticate, roleGuard(ANALYTICS_READ), report.exportAnalyticsSummaryExcel);
 // Analytics drill-down: one type (publications|patents|projects) filtered by date + status.
 // A reviewer may open a drill-down only for a type they hold — the controller
 // enforces the held-type gate (403 otherwise); here REVIEWER is merely admitted.

@@ -62,6 +62,30 @@ export default function AnalyticsPage() {
     }
   };
 
+  // Year-wise aggregate counts (publications by category, patents, projects).
+  // Honours the selected year (one row) or spans every year (with a Total row);
+  // the From/To date window does not apply to this count sheet.
+  const downloadSummary = async () => {
+    setDownloading(true);
+    try {
+      const p = params();
+      const blob = await reportApi.analyticsSummaryExcel({
+        ...(p.academicYearId ? { academicYearId: p.academicYearId } : {}),
+        ...(p.dept ? { dept: p.dept } : {}),
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `analytics-counts-${yearSel === '' ? 'all-years' : (data?.year?.label ?? 'year')}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Download failed');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   useEffect(() => {
     userApi.listAcademicYears().then(setYears).catch(() => {});
     if (seesAllDepts) userApi.listDepartments().then(setDepartments).catch(() => {});
@@ -144,6 +168,14 @@ export default function AnalyticsPage() {
               title="Download the analytics as an Excel workbook"
             >
               <Download size={14} /> {downloading ? 'Exporting…' : 'Download (Excel)'}
+            </button>
+            <button
+              onClick={downloadSummary}
+              disabled={downloading || loading}
+              className="flex items-center gap-2 bg-white border border-primary-600 text-primary-700 px-3 py-2 rounded text-sm font-medium hover:bg-primary-50 disabled:opacity-50"
+              title="Year-wise counts of publications (by category), patents and projects"
+            >
+              <Download size={14} /> Counts by Year
             </button>
           </div>
         }

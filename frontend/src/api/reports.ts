@@ -36,6 +36,9 @@ export const reportApi = {
   // The same analytics numbers as a multi-sheet workbook.
   analyticsExcel: (params?: { academicYearId?: string; dept?: string; from?: string; to?: string }): Promise<Blob> =>
     api.get('/reports/analytics-excel', { params, responseType: 'blob' }).then((r) => r.data),
+  // Year-wise aggregate counts (publications by category, patents, projects).
+  analyticsSummaryExcel: (params?: { academicYearId?: string; dept?: string }): Promise<Blob> =>
+    api.get('/reports/analytics-summary-excel', { params, responseType: 'blob' }).then((r) => r.data),
   // Drill-down: one type filtered by date window + status (items + charts).
   analyticsDetail: (params: AnalyticsDetailParams): Promise<AnalyticsDetail> =>
     api.get('/reports/analytics-detail', { params }).then((r) => r.data),
