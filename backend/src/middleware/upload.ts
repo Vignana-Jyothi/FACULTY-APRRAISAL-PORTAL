@@ -7,11 +7,10 @@ import { PROOF_DIR as UPLOAD_ROOT } from '../utils/uploadPaths';
 // Ensure dest dir exists
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 
+// Proofs and all other attachments are PDF-only for now (2026-12-15). Faculty
+// with an image scan should export/print it to PDF, or paste a share link.
 const ALLOWED_MIME = new Set([
   'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
 ]);
 
 function sanitize(name: string): string {
@@ -55,6 +54,6 @@ export const proofUpload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_MIME.has(file.mimetype)) cb(null, true);
-    else cb(new Error('Only PDF, PNG, JPEG, WEBP files allowed'));
+    else cb(new Error('Only PDF files allowed. Convert a scan or image to PDF, or paste a share link instead.'));
   },
 });

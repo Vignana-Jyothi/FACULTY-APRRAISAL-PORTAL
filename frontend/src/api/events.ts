@@ -14,6 +14,8 @@ export const eventApi = {
     api.get('/events/report/excel', { params, responseType: 'blob' }).then((r) => r.data),
   reportPdf: (params?: EventReportParams): Promise<Blob> =>
     api.get('/events/report/pdf', { params, responseType: 'blob' }).then((r) => r.data),
+  reportSummaryPdf: (params?: EventReportParams): Promise<Blob> =>
+    api.get('/events/report/summary-pdf', { params, responseType: 'blob' }).then((r) => r.data),
   reportConsolidated: (params?: EventConsolidatedParams): Promise<Blob> =>
     api.get('/events/report/consolidated-excel', { params, responseType: 'blob' }).then((r) => r.data),
 };

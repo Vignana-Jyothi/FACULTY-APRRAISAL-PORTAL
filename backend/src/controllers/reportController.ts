@@ -955,10 +955,21 @@ async function reviewerHeldTypes(userId: string): Promise<Set<ProofType>> {
   return types;
 }
 
+export type PubStatusFilter = 'all' | 'published' | 'indexed';
+
+// Parse the ?pubStatus= filter. 'published' = Published-but-not-yet-Indexed,
+// 'indexed' = Indexed (incl. legacy rows with no status but an index), 'all' =
+// every paper that counts (the default). Anything else falls back to 'all'.
+export const pubStatusParam = (req: Request): PubStatusFilter => {
+  const v = typeof req.query.pubStatus === 'string' ? req.query.pubStatus : '';
+  return v === 'published' || v === 'indexed' ? v : 'all';
+};
+
 async function computeAnalytics(
   user: AuthUser, deptParam: string | undefined, yq: string | undefined,
   typeScope?: Set<ProofType> | null,
   window?: { from?: string; to?: string },
+  pubStatus: PubStatusFilter = 'all',
 ): Promise<{ ok: false; status: number; error: string } | { ok: true; data: any }> {
   const userWhere = reportUserWhere(user, deptParam);
   const scope = campusReader(user) ? 'campus' : 'department';
@@ -1014,6 +1025,18 @@ async function computeAnalytics(
   // A paper counts only once it is published (or a legacy row indexed with no status).
   const isPub = (r: { status: string | null; indexed: string }) =>
     r.status === 'PUBLISHED' || r.status === 'INDEXED' || (r.status == null && r.indexed !== 'NONE');
+  // Published/Indexed filter. 'published' keeps papers that are Published but
+  // not yet Indexed; 'indexed' keeps Indexed papers (and legacy rows that have
+  // an index but no status); 'all' keeps every paper that counts.
+  const pubGate = (r: { status: string | null; indexed: string }) =>
+    pubStatus === 'published'
+      ? r.status === 'PUBLISHED'
+      : pubStatus === 'indexed'
+        ? (r.status === 'INDEXED' || (r.status == null && r.indexed !== 'NONE'))
+        : isPub(r);
+  // Books and book chapters carry no Published/Indexed state, so a specific
+  // status filter excludes them; they only count in the 'all' view.
+  const countExtras = pubStatus === 'all';
   const INDEX_LABEL: Record<string, string> = { SCOPUS: 'Scopus', WOS: 'Web of Science', ESCI: 'ESCI', ICI: 'ICI', NONE: 'Not indexed' };
   const PATENT_LABEL: Record<string, string> = { FILED: 'Filed', PUBLISHED: 'Published', GRANTED: 'Granted' };
 
@@ -1035,13 +1058,13 @@ async function computeAnalytics(
     const deptCode = u.department?.code ?? '—';
     const deptName = u.department?.name ?? 'Unassigned';
     const vk = verifiedKeySet((s as any).proofVerifications ?? []);
-    const journals = (s as any).cat2Journals.filter((r: any) => isPub(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.journals, r.title)));
-    const confs = (s as any).cat2Conferences.filter((r: any) => isPub(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.conferences, r.title)));
+    const journals = (s as any).cat2Journals.filter((r: any) => pubGate(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.journals, r.title)));
+    const confs = (s as any).cat2Conferences.filter((r: any) => pubGate(r) && inRange(r.dateOfPub) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.conferences, r.title)));
     // Conf book chapters / book chapters / books carry no milestone date, so a
     // date window (hasRange) excludes them — matched by inRange(null).
-    const confBooks = (s as any).cat2ConfBookChapters.filter((r: any) => isPub(r) && inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.confBookChapters, r.title)));
-    const bookCh = (s as any).cat2BookChapters.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))).length;
-    const books = (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))).length;
+    const confBooks = (s as any).cat2ConfBookChapters.filter((r: any) => pubGate(r) && inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.confBookChapters, r.title)));
+    const bookCh = countExtras ? (s as any).cat2BookChapters.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))).length : 0;
+    const books = countExtras ? (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))).length : 0;
     const patentRows = (s as any).cat2Patents.filter((r: any) => patentInWindow(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.patents, r.title)));
     const patents = patentRows.length;
     const projects = (s as any).cat2Projects.filter((r: any) => inRange(projDate(r)) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title))).length;
@@ -1164,7 +1187,7 @@ export async function getAnalytics(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
   const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
-  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req));
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req), pubStatusParam(req));
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   return res.json(r.data);
 }
@@ -1175,7 +1198,7 @@ export async function exportAnalyticsExcel(req: Request, res: Response) {
   const deptParam = typeof req.query.dept === 'string' ? req.query.dept : undefined;
   const yq = typeof req.query.academicYearId === 'string' ? req.query.academicYearId : undefined;
   const scope = isPureReviewer(req.user!) ? await reviewerHeldTypes(req.user!.id) : null;
-  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req));
+  const r = await computeAnalytics(req.user!, deptParam, yq, scope, analyticsWindow(req), pubStatusParam(req));
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   const d = r.data;
   const t = d.totals;

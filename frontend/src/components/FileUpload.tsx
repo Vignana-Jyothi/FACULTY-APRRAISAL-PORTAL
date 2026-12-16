@@ -11,7 +11,7 @@ interface Props {
   label?: string;
 }
 
-const DEFAULT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp';
+const DEFAULT_ACCEPT = '.pdf';
 
 type UploadError = { title: string; detail: string; hint?: string };
 

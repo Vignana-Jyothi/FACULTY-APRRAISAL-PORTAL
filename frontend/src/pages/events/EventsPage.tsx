@@ -64,7 +64,7 @@ interface DayReport {
   observations: string;
   photoUrls: string[];
 }
-const DOC_ACCEPT = '.pdf,.doc,.docx';
+const DOC_ACCEPT = '.pdf';
 const addDays = (s: string, n: number) => {
   const d = new Date(`${s}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -438,16 +438,21 @@ export default function EventsPage() {
     }
   };
 
-  const download = async (kind: 'excel' | 'pdf') => {
-    if (fields.size === 0) { toast.error('Select at least one field'); return; }
+  const download = async (kind: 'excel' | 'pdf' | 'summary') => {
+    // The summary PDF has a fixed layout and ignores the column picker.
+    if (kind !== 'summary' && fields.size === 0) { toast.error('Select at least one field'); return; }
     setDownloading(true);
     try {
-      const params = { ...filterParams(), fields: [...fields].join(',') };
-      const blob = kind === 'excel' ? await eventApi.reportExcel(params) : await eventApi.reportPdf(params);
+      const params = kind === 'summary' ? filterParams() : { ...filterParams(), fields: [...fields].join(',') };
+      const blob = kind === 'excel'
+        ? await eventApi.reportExcel(params)
+        : kind === 'summary'
+          ? await eventApi.reportSummaryPdf(params)
+          : await eventApi.reportPdf(params);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = kind === 'excel' ? 'dept-events.xlsx' : 'dept-events.pdf';
+      a.download = kind === 'excel' ? 'dept-events.xlsx' : kind === 'summary' ? 'dept-events-summary.pdf' : 'dept-events.pdf';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -598,6 +603,9 @@ export default function EventsPage() {
           </button>
           <button onClick={() => download('pdf')} disabled={downloading} className={btnSecondary}>
             <Download size={14} /> Download PDF
+          </button>
+          <button onClick={() => download('summary')} disabled={downloading} className={btnSecondary}>
+            <Download size={14} /> Summary PDF
           </button>
         </div>
 
@@ -810,7 +818,7 @@ export default function EventsPage() {
                         <FileUpload
                           value={form.sponsorLetterUrl}
                           onChange={(url) => setForm({ ...form, sponsorLetterUrl: url })}
-                          accept={DOC_ACCEPT + ',.png,.jpg,.jpeg'}
+                          accept={DOC_ACCEPT}
                           label="Upload letter"
                         />
                       </div>
@@ -1037,7 +1045,7 @@ export default function EventsPage() {
                             key={`new-${i}-${r.photoUrls.length}`}
                             value={null}
                             label="Upload photo"
-                            accept=".png,.jpg,.jpeg,.webp"
+                            accept=".pdf"
                             onChange={(url) => {
                               if (url) setForm((f) => ({
                                 ...f,
@@ -1081,7 +1089,7 @@ export default function EventsPage() {
                       key={`new-${form.photoUrls.length}`}
                       value={null}
                       label="Upload photo"
-                      accept=".png,.jpg,.jpeg,.webp"
+                      accept=".pdf"
                       onChange={(url) => { if (url) setForm((f) => ({ ...f, photoUrls: [...f.photoUrls, url].slice(0, 2) })); }}
                     />
                   )}

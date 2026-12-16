@@ -4,7 +4,10 @@ import * as XLSX from 'xlsx';
 import prisma from '../utils/prismaClient';
 import { DeptEventType, DeptEventScope, EventCollabType, EventSupportType, RoleType, Prisma } from '@prisma/client';
 import { deptIdsFor, hasAnyRole } from '../utils/roles';
-import { renderHtmlToPdf, renderEventsReportHtml } from '../services/pdfService';
+import { renderHtmlToPdf, renderEventsReportHtml, renderEventsSummaryHtml, type EventSummaryItem } from '../services/pdfService';
+import fs from 'fs';
+import path from 'path';
+import { PROOF_DIR } from '../utils/uploadPaths';
 
 /**
  * Who may see/touch which department's events.
@@ -492,6 +495,64 @@ export async function eventsReportPdf(req: Request, res: Response) {
   const buf = await renderHtmlToPdf(html, { landscape: headers.length > 6 });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', 'attachment; filename=dept-events.pdf');
+  return res.send(buf);
+}
+
+// Resolve an uploaded photo URL to a base64 data URI for embedding in the PDF.
+// Only raster images (png/jpg/webp) embed; a PDF/link/anything else returns null
+// (Puppeteer renders the <img>, so a non-image would just break). Path-traversal
+// guarded — the resolved file must stay inside PROOF_DIR.
+function photoDataUri(url?: string | null): string | null {
+  if (!url) return null;
+  const m = /\/uploads\/file\/([^/?#]+)/.exec(url);
+  if (!m) return null; // external link (Drive, etc.) — no local file to embed
+  const file = path.join(PROOF_DIR, decodeURIComponent(m[1]));
+  if (!file.startsWith(PROOF_DIR)) return null;
+  const ext = path.extname(file).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : (ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg' : null;
+  if (!mime) return null; // e.g. a PDF proof — cannot embed as an <img>
+  try {
+    return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+// GET /events/report/summary-pdf — a per-event summary PDF (one card per event:
+// name, description, target audience, audience count and a small photo if an
+// image was uploaded). Same scope/filters as the Excel/table reports.
+export async function eventsSummaryPdf(req: Request, res: Response) {
+  const events = await prisma.deptEvent.findMany({
+    where: buildWhere(req),
+    include: EVENT_INCLUDE,
+    orderBy: EVENT_ORDER,
+  });
+  const dept = typeof req.query.dept === 'string' && req.query.dept
+    ? await prisma.department.findUnique({ where: { id: req.query.dept }, select: { name: true } })
+    : null;
+  let deptName = dept?.name;
+  if (!deptName) {
+    const scope = eventScope(req);
+    if (scope !== null && scope.length === 1) {
+      deptName = (await prisma.department.findUnique({ where: { id: scope[0] }, select: { name: true } }))?.name;
+    }
+  }
+  const items: EventSummaryItem[] = events.map((e: any) => {
+    const audienceTotal = e.audienceInternal == null && e.audienceOutsiders == null
+      ? null
+      : (e.audienceInternal ?? 0) + (e.scope === 'DEPARTMENTAL' ? 0 : (e.audienceOutsiders ?? 0));
+    return {
+      title: e.title ?? '',
+      description: e.description ?? '',
+      targetAudience: e.targetAudienceType ?? '',
+      audienceTotal,
+      photoDataUri: photoDataUri((e.photoUrls ?? [])[0]),
+    };
+  });
+  const html = renderEventsSummaryHtml(deptName ?? 'All Departments', items);
+  const buf = await renderHtmlToPdf(html);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'attachment; filename=dept-events-summary.pdf');
   return res.send(buf);
 }
 

@@ -830,6 +830,9 @@ model Cat2Journal {
   journalName        String
   authors            String
   authorPosition     String
+  // 2.1 author role tags (2026-12-16), multi-select: CORRESPONDING / SUPERVISOR.
+  // Empty = none. Separate from authorPosition (First / Second / Other).
+  authorRoles          String[] @default([])
   // 2.1 authorship claim (2026-09-15). authorList is the ordered author names;
   // `authors` stays filled (joined) for the PDF and older readers.
   authorList           String[] @default([])
@@ -868,6 +871,7 @@ model Cat2Conference {
   conferenceName     String
   authors            String
   authorPosition     String
+  authorRoles          String[] @default([]) // CORRESPONDING / SUPERVISOR (multi); see Cat2Journal
   // 2.1 authorship claim — see Cat2Journal.
   authorList           String[] @default([])
   allAuthorsFromCampus Boolean?
@@ -904,6 +908,7 @@ model Cat2BookChapter {
   title          String
   authors        String
   authorPosition String
+  authorRoles    String[] @default([]) // CORRESPONDING / SUPERVISOR (multi); see Cat2Journal
   publisher      String?
   isbn           String?
   chapterNo      String?
@@ -924,6 +929,7 @@ model Cat2ConfBookChapter {
   title          String
   authors        String
   authorPosition String
+  authorRoles          String[] @default([]) // CORRESPONDING / SUPERVISOR (multi); see Cat2Journal
   // 2.1 authorship claim — see Cat2Journal.
   authorList           String[] @default([])
   allAuthorsFromCampus Boolean?

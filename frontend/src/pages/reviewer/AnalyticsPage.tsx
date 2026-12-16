@@ -33,6 +33,7 @@ export default function AnalyticsPage() {
   const [departments, setDepartments] = useState<{ id: string; name: string; code: string }[]>([]);
   const [yearSel, setYearSel] = useState(''); // '' = current open year, 'all' = every year, else an id
   const [deptSel, setDeptSel] = useState('');
+  const [pubSel, setPubSel] = useState<'all' | 'published' | 'indexed'>('all'); // separate Published vs Indexed papers
   const [from, setFrom] = useState(''); // optional date window (milestone date)
   const [to, setTo] = useState('');
   const [loading, setLoading] = useState(true);
@@ -43,6 +44,7 @@ export default function AnalyticsPage() {
     ...(seesAllDepts && deptSel ? { dept: deptSel } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
+    ...(pubSel !== 'all' ? { pubStatus: pubSel } : {}),
   });
 
   const download = async () => {
@@ -98,10 +100,9 @@ export default function AnalyticsPage() {
       .catch(() => toast.error('Failed to load analytics'))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yearSel, deptSel, from, to, seesAllDepts]);
+  }, [yearSel, deptSel, from, to, seesAllDepts, pubSel]);
 
   const t = data?.totals;
-  const showDeptChart = (data?.byDepartment.length ?? 0) > 1;
   const indexData = useMemo(() => data?.indexBreakdown ?? [], [data]);
 
   return (
@@ -133,6 +134,18 @@ export default function AnalyticsPage() {
               <option value="">Current year</option>
               <option value="all">All years</option>
               {years.map((y) => <option key={y.id} value={y.id}>{y.label}</option>)}
+            </select>
+            {/* Separate Published-only papers from Indexed ones. Books and book
+                chapters (no Published/Indexed state) show only under "All". */}
+            <select
+              value={pubSel}
+              onChange={(e) => setPubSel(e.target.value as 'all' | 'published' | 'indexed')}
+              aria-label="Publication status"
+              className="border border-surface-border rounded px-3 py-2 text-sm bg-surface-base"
+            >
+              <option value="all">All papers</option>
+              <option value="published">Published only</option>
+              <option value="indexed">Indexed only</option>
             </select>
             {/* Optional date window — counts items by their milestone date (publication /
                 patent filing-publication-grant / project application-grant). */}
@@ -187,21 +200,13 @@ export default function AnalyticsPage() {
         <Card><p className="text-sm text-ink-secondary">No data.</p></Card>
       ) : (
         <>
-          {/* KPIs */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <StatTile icon={<BookOpen size={18} />} label="Publications" value={t.publications} color="primary" />
-            <StatTile icon={<FileText size={18} />} label="Journals" value={t.journals} color="accent" />
-            <StatTile icon={<FileText size={18} />} label="Conference Papers" value={t.conferences} color="accent" />
-            <StatTile icon={<Award size={18} />} label="Patents" value={t.patents} color="success" />
-            <StatTile icon={<Briefcase size={18} />} label="Projects" value={t.projects} color="warning" />
-            <StatTile icon={<Users size={18} />} label="Faculty" value={t.faculty} color="primary" />
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Department-wise (campus view with >1 dept) */}
-            {showDeptChart && (
+          {/* Department-wise overview — first, for campus readers (dean/principal/
+              event-admin). Rows per department with entity counts, plus the bar
+              chart. Shown whatever the number of departments. */}
+          {seesAllDepts && (data?.byDepartment.length ?? 0) > 0 && (
+            <div className="mb-5 space-y-4">
               <ChartCard title="Output by department">
-                <ResponsiveContainer width="100%" height={280}>
+                <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={data!.byDepartment} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--color-surface-border, #e5e7eb)" />
                     <XAxis dataKey="code" tick={{ fontSize: 12 }} />
@@ -214,8 +219,51 @@ export default function AnalyticsPage() {
                   </BarChart>
                 </ResponsiveContainer>
               </ChartCard>
-            )}
+              <Card>
+                <h2 className="text-sm font-semibold text-ink-primary mb-3 font-serif">Department-wise counts</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-ink-muted border-b border-surface-border">
+                        <th className="py-2 pr-4 font-medium">Department</th>
+                        <th className="py-2 px-3 font-medium text-right">Faculty</th>
+                        <th className="py-2 px-3 font-medium text-right">Publications</th>
+                        <th className="py-2 px-3 font-medium text-right">Journals</th>
+                        <th className="py-2 px-3 font-medium text-right">Conf. Papers</th>
+                        <th className="py-2 px-3 font-medium text-right">Patents</th>
+                        <th className="py-2 px-3 font-medium text-right">Projects</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data!.byDepartment.map((d) => (
+                        <tr key={d.code} className="border-b border-surface-border/60">
+                          <td className="py-2 pr-4 font-medium text-ink-primary">{d.code} — {d.name}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.faculty}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.publications}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.journals}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.conferences}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.patents}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{d.projects}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          )}
 
+          {/* KPIs */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
+            <StatTile icon={<BookOpen size={18} />} label="Publications" value={t.publications} color="primary" />
+            <StatTile icon={<FileText size={18} />} label="Journals" value={t.journals} color="accent" />
+            <StatTile icon={<FileText size={18} />} label="Conference Papers" value={t.conferences} color="accent" />
+            <StatTile icon={<Award size={18} />} label="Patents" value={t.patents} color="success" />
+            <StatTile icon={<Briefcase size={18} />} label="Projects" value={t.projects} color="warning" />
+            <StatTile icon={<Users size={18} />} label="Faculty" value={t.faculty} color="primary" />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Publication type mix */}
             <ChartCard title="Publications by type">
               {data!.publicationTypes.length === 0 ? (

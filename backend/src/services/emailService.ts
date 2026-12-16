@@ -28,6 +28,7 @@ export type EmailTemplateKey =
   | 'submission_unlocked'
   | 'draft_reminder'
   | 'reviewer_daily_digest'
+  | 'reviewer_assignment_reminder'
   | 'password_otp'
   | 'proof_rejected'
   | 'proof_rejected_hod'

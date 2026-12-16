@@ -35,7 +35,10 @@ const NOVEL_PEDAGOGY_OPTIONS = [
   'Blended Learning', 'Experiential / Hands-on', 'Peer Learning',
 ];
 const ECONTENT_NATURES = ['Video', 'Audio', 'PPT'];
-const AUTHOR_POSITIONS = ['1st', 'Second', 'Corresponding', 'Supervisor'];
+// 2.1 author position is now First / Second / Other (single-pick). The
+// Corresponding / Supervisor tags are a separate multi-select (authorRoles).
+const AUTHOR_POSITIONS = ['First', 'Second'];
+const AUTHOR_ROLES = [{ v: 'CORRESPONDING', l: 'Corresponding' }, { v: 'SUPERVISOR', l: 'Supervisor' }];
 // 2.1 index values in dropdown order; labels come from INDEX_LABEL.
 const INDEX_OPTIONS = ['WOS', 'SCOPUS', 'ESCI', 'ICI', 'NONE'];
 const IMPACT_FACTOR_SOURCES = ['Clarivate Analytics (JCR)', 'Scopus / SCImago (SJR / CiteScore)', 'Google Scholar'];
@@ -417,28 +420,8 @@ export default function AppraisalEditPage() {
   };
 
   const submitAppraisal = async () => {
-    // Core mandatory fields for Published/Indexed publications and for patents by
-    // status. Not a hard block — the faculty is alerted and may proceed.
-    const v = watchedValues as any;
-    const miss: string[] = [];
-    (v?.cat2Journals ?? []).forEach((r: any, i: number) => {
-      const m = publicationMandatoryMissing(r, 'journal');
-      if (m.length) miss.push(`Journal ${i + 1}: ${m.join(', ')}`);
-    });
-    (v?.cat2Conferences ?? []).forEach((r: any, i: number) => {
-      const m = publicationMandatoryMissing(r, 'conference');
-      if (m.length) miss.push(`Conference ${i + 1}: ${m.join(', ')}`);
-    });
-    (v?.cat2Patents ?? []).forEach((r: any, i: number) => {
-      const m = patentMandatoryMissing(r);
-      if (m.length) miss.push(`Patent ${i + 1}: ${m.join(', ')}`);
-    });
-    if (miss.length) {
-      const ok = window.confirm(
-        `Some required fields are missing (shown in red on the form):\n\n${miss.join('\n')}\n\nSubmit anyway?`,
-      );
-      if (!ok) return;
-    }
+    // Missing mandatory fields are already shown in red inline on the form
+    // (mandatoryBlock). No submit-time confirm popup — owner decision 2026-12-16.
     try {
       await saveData();
     } catch {
@@ -565,6 +548,36 @@ export default function AppraisalEditPage() {
     />
   );
 
+  // 2.1 author position + role. Position (First / Second / Other) is single-pick
+  // in authorPosition; the Corresponding / Supervisor tags are a separate
+  // multi-select stored in the authorRoles string[] (empty = none).
+  const authorPositionBlock = (base: string, row: any) => {
+    const roles: string[] = Array.isArray(row?.authorRoles) ? row.authorRoles : [];
+    const toggle = (v: string, on: boolean) => {
+      const next = on ? [...new Set([...roles, v])] : roles.filter((r) => r !== v);
+      setValue(`${base}.authorRoles` as any, next, { shouldDirty: true });
+    };
+    return (
+      <>
+        <div>
+          <label className={labelCls}>Author Position (First / Second / Other)</label>
+          {selectOther(`${base}.authorPosition`, AUTHOR_POSITIONS, 'Select…', 'Specify position')}
+        </div>
+        <div>
+          <label className={labelCls}>Author Role (optional — pick any)</label>
+          <div className="flex items-center gap-4 pt-2">
+            {AUTHOR_ROLES.map((o) => (
+              <label key={o.v} className="flex items-center gap-1.5 text-xs text-ink-secondary">
+                <input type="checkbox" checked={roles.includes(o.v)} onChange={(e) => toggle(o.v, e.target.checked)} />
+                {o.l}
+              </label>
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  };
+
   // Multi-select of novel pedagogy methods, stored comma-joined in one string
   // field (no schema change). Any selection sets the paired "used" flag; it
   // clears when nothing is left selected. Free-text "Other" methods are kept as
@@ -667,13 +680,6 @@ export default function AppraisalEditPage() {
       <option value="">Select…</option>
       <option value="NATIONAL">National</option>
       <option value="INTERNATIONAL">International</option>
-    </select>
-  );
-  const ugcSelect = (name: string) => (
-    <select {...register(name as any)} className={inputCls}>
-      <option value="">Select…</option>
-      <option value="true">Yes</option>
-      <option value="false">No</option>
     </select>
   );
   // Per-row 2.1 working, from the same helper the engines score with: the
@@ -1201,10 +1207,7 @@ export default function AppraisalEditPage() {
                     <div><label className={labelCls}>Title of the Publication</label><input {...register(`cat2Journals.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Journal</label><input {...register(`cat2Journals.${i}.journalName`)} className={inputCls} /></div>
                     {authorBlock(`cat2Journals.${i}`, (watchedValues as any)?.cat2Journals?.[i])}
-                    <div>
-                      <label className={labelCls}>Author Position (First / Second / Corresponding / Supervisor)</label>
-                      {selectOther(`cat2Journals.${i}.authorPosition`, AUTHOR_POSITIONS, undefined, 'Specify position')}
-                    </div>
+                    {authorPositionBlock(`cat2Journals.${i}`, (watchedValues as any)?.cat2Journals?.[i])}
                     <div>
                       <label className={labelCls}>Status</label>
                       <select {...register(`cat2Journals.${i}.status`)} className={inputCls}>
@@ -1230,7 +1233,6 @@ export default function AppraisalEditPage() {
                       <div><label className={labelCls}>Level of Circulation</label>{circulationSelect(`cat2Journals.${i}.scope`)}</div>
                       <div><label className={labelCls}>Link of the Paper</label><input {...register(`cat2Journals.${i}.paperLink`)} className={inputCls} /></div>
                       <div><label className={labelCls}>Link of the Journal</label><input {...register(`cat2Journals.${i}.venueLink`)} className={inputCls} /></div>
-                      <div><label className={labelCls}>UGC Care Listed</label>{ugcSelect(`cat2Journals.${i}.ugcCareListed`)}</div>
                       {proofField(`cat2Journals.${i}.proofFile`, '1st Page Proof')}
                     </>}
                     {/* Indexed adds the index and its proof — it is already published. */}
@@ -1246,7 +1248,7 @@ export default function AppraisalEditPage() {
                 </div>
                 );
               })}
-              {addRowBtn('Add Journal', () => journals.append({ title: '', journalName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '1st', status: '', indexed: 'NONE', impactFactor: 0, impactFactorSource: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', proofFile: '', indexProofFile: '' }))}
+              {addRowBtn('Add Journal', () => journals.append({ title: '', journalName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', indexed: 'NONE', impactFactor: 0, impactFactorSource: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', proofFile: '', indexProofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1267,10 +1269,7 @@ export default function AppraisalEditPage() {
                     <div><label className={labelCls}>Title of the Publication</label><input {...register(`cat2Conferences.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Conference Proceedings</label><input {...register(`cat2Conferences.${i}.conferenceName`)} className={inputCls} /></div>
                     {authorBlock(`cat2Conferences.${i}`, (watchedValues as any)?.cat2Conferences?.[i])}
-                    <div>
-                      <label className={labelCls}>Author Position (First / Second / Corresponding / Supervisor)</label>
-                      {selectOther(`cat2Conferences.${i}.authorPosition`, AUTHOR_POSITIONS, undefined, 'Specify position')}
-                    </div>
+                    {authorPositionBlock(`cat2Conferences.${i}`, (watchedValues as any)?.cat2Conferences?.[i])}
                     <div>
                       <label className={labelCls}>Status</label>
                       <select {...register(`cat2Conferences.${i}.status`)} className={inputCls}>
@@ -1292,7 +1291,6 @@ export default function AppraisalEditPage() {
                       <div><label className={labelCls}>Level of Circulation</label>{circulationSelect(`cat2Conferences.${i}.scope`)}</div>
                       <div><label className={labelCls}>Link of the Paper</label><input {...register(`cat2Conferences.${i}.paperLink`)} className={inputCls} /></div>
                       <div><label className={labelCls}>Link of the Conference</label><input {...register(`cat2Conferences.${i}.venueLink`)} className={inputCls} /></div>
-                      <div><label className={labelCls}>UGC Care Listed</label>{ugcSelect(`cat2Conferences.${i}.ugcCareListed`)}</div>
                       {proofField(`cat2Conferences.${i}.proofFile`, '1st Page Proof')}
                     </>}
                     {/* Indexed adds the index and its proof — it is already published. */}
@@ -1308,7 +1306,7 @@ export default function AppraisalEditPage() {
                 </div>
                 );
               })}
-              {addRowBtn('Add Conference', () => conferences.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '1st', status: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', presentationStatus: '', proofFile: '', indexProofFile: '' }))}
+              {addRowBtn('Add Conference', () => conferences.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', presentationStatus: '', proofFile: '', indexProofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1326,10 +1324,7 @@ export default function AppraisalEditPage() {
                     <div><label className={labelCls}>Title of the Chapter</label><input {...register(`cat2ConfBookChapters.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Conference Proceedings</label><input {...register(`cat2ConfBookChapters.${i}.conferenceName`)} className={inputCls} /></div>
                     {authorBlock(`cat2ConfBookChapters.${i}`, (watchedValues as any)?.cat2ConfBookChapters?.[i])}
-                    <div>
-                      <label className={labelCls}>Author Position (First / Second / Corresponding / Supervisor)</label>
-                      {selectOther(`cat2ConfBookChapters.${i}.authorPosition`, AUTHOR_POSITIONS, undefined, 'Specify position')}
-                    </div>
+                    {authorPositionBlock(`cat2ConfBookChapters.${i}`, (watchedValues as any)?.cat2ConfBookChapters?.[i])}
                     <div><label className={labelCls}>Volume</label><input {...register(`cat2ConfBookChapters.${i}.volume`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Issue No</label><input {...register(`cat2ConfBookChapters.${i}.issueNo`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Page Nos</label><input {...register(`cat2ConfBookChapters.${i}.pageNos`)} className={inputCls} /></div>
@@ -1345,7 +1340,7 @@ export default function AppraisalEditPage() {
                   <button type="button" onClick={() => confBookChapters.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
                 </div>
               ))}
-              {addRowBtn('Add Conference Book Chapter', () => confBookChapters.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '1st', volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', proofFile: '' }))}
+              {addRowBtn('Add Conference Book Chapter', () => confBookChapters.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', proofFile: '' }))}
             </details>
 
 
@@ -1407,8 +1402,8 @@ export default function AppraisalEditPage() {
                     <div><label className={labelCls}>Title of the Chapter / Article</label><input {...register(`cat2BookChapters.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Authors (as appeared on the chapter)</label><input {...register(`cat2BookChapters.${i}.authors`)} className={inputCls} /></div>
                     <div>
-                      <label className={labelCls}>Author Position</label>
-                      {selectOther(`cat2BookChapters.${i}.authorPosition`, AUTHOR_POSITIONS, undefined, 'Specify position')}
+                      <label className={labelCls}>Author Position (First / Second / Other)</label>
+                      {selectOther(`cat2BookChapters.${i}.authorPosition`, AUTHOR_POSITIONS, 'Select…', 'Specify position')}
                     </div>
                     <div><label className={labelCls}>Publisher Details</label><input {...register(`cat2BookChapters.${i}.publisher`)} className={inputCls} /></div>
                     <div><label className={labelCls}>ISBN No.</label><input {...register(`cat2BookChapters.${i}.isbn`)} className={inputCls} /></div>
@@ -1421,7 +1416,7 @@ export default function AppraisalEditPage() {
                   <button type="button" onClick={() => bookChapters.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
                 </div>
               ))}
-              {addRowBtn('Add Book Chapter', () => bookChapters.append({ title: '', authors: '', authorPosition: '1st', publisher: '', isbn: '', chapterNo: '', isEdited: false, scope: null, proofFile: '' }))}
+              {addRowBtn('Add Book Chapter', () => bookChapters.append({ title: '', authors: '', authorPosition: '', authorRoles: [], publisher: '', isbn: '', chapterNo: '', isEdited: false, scope: null, proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">

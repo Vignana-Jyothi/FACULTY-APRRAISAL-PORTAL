@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import prisma from '../utils/prismaClient';
 import { enqueueEmail } from '../services/emailService';
 import { istDaysBetween } from '../services/deptReviewWindow';
+import { enumerateProofs, PROOF_INCLUDE } from '../services/proofService';
 
 // Faculty are reminded this many days before their department's review week
 // starts, so they can finalise before the draft freezes.
@@ -170,11 +171,91 @@ async function sendReviewWeekReminders(at: Date = new Date()) {
   }
 }
 
+/**
+ * Daily: remind each reviewer who has proof-group assignments this year that
+ * they still have PENDING proofs to verify in their assigned sections. Deduped
+ * per reviewer + open year + day, so at most one mail a day. HoDs are not
+ * nudged here — they get the reviewer_daily_digest and own the whole dept.
+ */
+async function sendReviewerAssignmentReminders() {
+  console.log('[cron] Running reviewer assignment reminders');
+  const openYears = await prisma.academicYear.findMany({ where: { submissionOpen: true }, select: { id: true, label: true } });
+  if (!openYears.length) return;
+
+  for (const year of openYears) {
+    const assignments = await prisma.proofSectionAssignment.findMany({
+      where: { academicYearId: year.id },
+      select: { reviewerId: true, section: true, departmentId: true },
+    });
+    if (!assignments.length) continue;
+
+    // reviewer -> held "deptId::section" keys
+    const heldByReviewer = new Map<string, Set<string>>();
+    for (const a of assignments) {
+      const set = heldByReviewer.get(a.reviewerId) ?? new Set<string>();
+      set.add(`${a.departmentId}::${a.section}`);
+      heldByReviewer.set(a.reviewerId, set);
+    }
+
+    // Latest submission per faculty in the relevant departments.
+    const deptIds = [...new Set(assignments.map((a) => a.departmentId))];
+    const subs = await prisma.appraisalSubmission.findMany({
+      where: { academicYearId: year.id, user: { departmentId: { in: deptIds } } },
+      include: { ...PROOF_INCLUDE, user: { select: { id: true, name: true, departmentId: true } } },
+      orderBy: { submissionNumber: 'desc' },
+    });
+    const latest = new Map<string, (typeof subs)[number]>();
+    for (const s of subs) if (!latest.has(s.userId)) latest.set(s.userId, s);
+    const picked = [...latest.values()];
+    if (!picked.length) continue;
+
+    const verifications = await prisma.proofVerification.findMany({
+      where: { submissionId: { in: picked.map((s) => s.id) } },
+      select: { submissionId: true, url: true, status: true },
+    });
+    const statusBy = new Map(verifications.map((v) => [`${v.submissionId}::${v.url}`, v.status]));
+
+    for (const [reviewerId, held] of heldByReviewer) {
+      const counts = new Map<string, number>(); // section -> pending count
+      const seen = new Set<string>();
+      for (const sub of picked) {
+        const u = (sub as any).user;
+        for (const p of enumerateProofs(sub)) {
+          if (!held.has(`${u.departmentId}::${p.section}`)) continue;
+          const key = `${sub.id}::${p.url}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const status = statusBy.get(key) ?? 'PENDING';
+          if (status !== 'PENDING') continue; // already acted on (verified/rejected/needs-more)
+          counts.set(p.section, (counts.get(p.section) ?? 0) + 1);
+        }
+      }
+      const pendingCount = [...counts.values()].reduce((a, b) => a + b, 0);
+      if (!pendingCount) continue;
+
+      const reviewer = await prisma.user.findUnique({ where: { id: reviewerId }, select: { name: true, email: true } });
+      if (!reviewer?.email) continue;
+      const today = new Date().toISOString().slice(0, 10);
+      await enqueueEmail({
+        toUserId: reviewerId,
+        template: 'reviewer_assignment_reminder',
+        payload: {
+          name: reviewer.name, year: year.label, pendingCount,
+          sections: [...counts.entries()].map(([section, count]) => ({ section, count })),
+        },
+        dedupeKey: `reviewer_assignment_reminder:${reviewerId}:${year.id}:${today}`,
+        honorOptIn: true,
+      });
+    }
+  }
+}
+
 export function startReminderCrons() {
   // Daily at 9:00 AM server time
   cron.schedule('0 9 * * *', async () => {
     try { await sendDraftReminders(); } catch (e) { console.error('[cron] draft reminders error:', e); }
     try { await sendReviewerDigest(); } catch (e) { console.error('[cron] reviewer digest error:', e); }
+    try { await sendReviewerAssignmentReminders(); } catch (e) { console.error('[cron] reviewer assignment reminders error:', e); }
     try { await sendReviewWeekReminders(); } catch (e) { console.error('[cron] review-week reminders error:', e); }
   });
   console.log('[cron] Reminder crons scheduled (daily 09:00)');
@@ -183,4 +264,5 @@ export function startReminderCrons() {
 // Manual trigger (for admin "Send now" button)
 export async function triggerDraftReminders() { return sendDraftReminders(); }
 export async function triggerReviewerDigest() { return sendReviewerDigest(); }
+export async function triggerReviewerAssignmentReminders() { return sendReviewerAssignmentReminders(); }
 export async function triggerReviewWeekReminders(at?: Date) { return sendReviewWeekReminders(at); }

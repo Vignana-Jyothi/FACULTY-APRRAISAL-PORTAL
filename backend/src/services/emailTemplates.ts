@@ -22,6 +22,7 @@ export const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, (p: any) => string> = {
   submission_unlocked: (p) => `Faculty Appraisal ${p.year} — Unlocked for edits`,
   draft_reminder: (p) => `Reminder — Complete your ${p.year} appraisal`,
   reviewer_daily_digest: (p) => `Pending Reviews — ${p.pendingCount} appraisal(s)`,
+  reviewer_assignment_reminder: (p) => `Proof review pending — ${p.pendingCount} item(s) assigned to you`,
   password_otp: (_p) => `VNRVJIET Faculty Portal — Password Change OTP`,
   // On a draft (checked during the year) nothing is held — just replace the proof.
   proof_rejected: (p) => p.draft
@@ -279,6 +280,18 @@ const TEMPLATES: Record<EmailTemplateKey, (p: any) => string> = {
         ${p.items.map((it: any, i: number) => `<tr ${i % 2 ? 'style="background:#f8fafc"' : ''}><td>${it.name}</td><td>${it.year}</td><td>${it.daysWaiting}</td></tr>`).join('')}
       </table>` : ''}
     <p style="margin-top:16px"><a href="${FRONTEND_URL}/reviews" style="background:#1e3a5f;color:#fff;padding:10px 18px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:600">Open Review Queue</a></p>
+  `),
+
+  reviewer_assignment_reminder: (p) => layout('Proof Review Pending', `
+    <h2 style="margin:0 0 8px;color:#1e3a5f">Proofs Awaiting Your Review</h2>
+    <p>Dear <strong>${esc(p.name)}</strong>,</p>
+    <p>You have <strong>${p.pendingCount}</strong> proof(s) assigned to you for <strong>${esc(p.year)}</strong> still awaiting verification. Please complete your review.</p>
+    ${Array.isArray(p.sections) && p.sections.length ? `
+      <table cellpadding="6" cellspacing="0" style="width:100%;border:1px solid #e2e8f0;border-radius:4px;margin:12px 0;font-size:13px">
+        <tr style="background:#1e3a5f;color:#fff"><th align="left" style="padding:8px">Section</th><th align="left" style="padding:8px">Pending</th></tr>
+        ${p.sections.map((s: any, i: number) => `<tr ${i % 2 ? 'style="background:#f8fafc"' : ''}><td style="padding:6px">${esc(s.section)}</td><td style="padding:6px">${s.count}</td></tr>`).join('')}
+      </table>` : ''}
+    <p style="margin-top:16px"><a href="${FRONTEND_URL}/proof-assignments/mine" style="background:#1e3a5f;color:#fff;padding:10px 18px;border-radius:4px;text-decoration:none;font-size:14px;font-weight:600">Open My Proofs</a></p>
   `),
 
   proof_rejected: (p) => layout('Proof Rejected — Action Needed', `
