@@ -544,9 +544,21 @@ export async function eventsSummaryPdf(req: Request, res: Response) {
     return {
       title: e.title ?? '',
       description: e.description ?? '',
-      targetAudience: e.targetAudienceType ?? '',
+      scope: e.scope ?? null,
+      startDate: e.startDate ? new Date(e.startDate).toLocaleDateString('en-GB') : null,
+      endDate: e.endDate ? new Date(e.endDate).toLocaleDateString('en-GB') : null,
+      venue: e.venue ?? null,
+      targetAudience: e.targetAudienceType ?? null,
+      audienceInternal: e.audienceInternal ?? null,
+      audienceOutsiders: e.scope === 'DEPARTMENTAL' ? null : (e.audienceOutsiders ?? null),
       audienceTotal,
-      photoDataUri: photoDataUri((e.photoUrls ?? [])[0]),
+      coordinators: Array.isArray(e.coordinators) ? e.coordinators : null,
+      collaboratorName: e.hasCollaboration ? (e.collaboratorName ?? null) : null,
+      sponsorOrg: e.isSponsored ? (e.sponsorOrg ?? null) : null,
+      sponsorAmount: e.isSponsored ? (e.sponsorAmount ?? null) : null,
+      sponsorType: e.isSponsored ? (e.sponsorType ?? null) : null,
+      sponsorDetails: e.isSponsored ? (e.sponsorDetails ?? null) : null,
+      outcomes: e.outcomes ?? null,
     };
   });
   const html = renderEventsSummaryHtml(deptName ?? 'All Departments', items);

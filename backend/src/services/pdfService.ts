@@ -679,28 +679,61 @@ export function renderQuarterlyDeptSummaryHtml(
 export interface EventSummaryItem {
   title: string;
   description?: string | null;
+  scope?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  venue?: string | null;
   targetAudience?: string | null;
+  audienceInternal?: number | null;
+  audienceOutsiders?: number | null;
   audienceTotal?: number | null;
-  photoDataUri?: string | null;
+  coordinators?: string[] | null;
+  collaboratorName?: string | null;
+  sponsorOrg?: string | null;
+  sponsorAmount?: number | null;
+  sponsorType?: string | null;
+  sponsorDetails?: string | null;
+  outcomes?: string | null;
 }
 
 // A per-event summary PDF (card per event): name, description, target audience,
 // audience count and a small photo if one was uploaded. Distinct from the
 // tabular renderEventsReportHtml.
 export function renderEventsSummaryHtml(deptName: string, events: EventSummaryItem[]): string {
+  const row = (label: string, value: string | number | null | undefined) =>
+    value == null || value === ''
+      ? ''
+      : `<tr><td style="padding:1px 12px 1px 0;color:#64748b;vertical-align:top;white-space:nowrap">${label}</td><td style="color:#0f172a">${esc(String(value))}</td></tr>`;
+  const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s_-])(\w)/g, (_m, p, c) => (p === '_' ? ' ' : p) + c.toUpperCase());
+  const scopeLabel = (s?: string | null) =>
+    !s ? '' : s === 'INSTITUTIONAL' ? 'Institutional' : s === 'DEPARTMENTAL' ? 'Departmental' : titleCase(s);
+  const dates = (e: EventSummaryItem) =>
+    e.startDate && e.endDate ? `${e.startDate} – ${e.endDate}` : (e.startDate || e.endDate || '');
+  const audience = (e: EventSummaryItem) => {
+    const parts: string[] = [];
+    if (e.audienceInternal != null) parts.push(`Internal: ${e.audienceInternal}`);
+    if (e.audienceOutsiders != null) parts.push(`Outsiders: ${e.audienceOutsiders}`);
+    if (e.audienceTotal != null) parts.push(`Total: ${e.audienceTotal}`);
+    return parts.join(' · ');
+  };
   const card = (e: EventSummaryItem, i: number) => `
     <div style="border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin:0 0 12px;page-break-inside:avoid">
-      <div style="display:flex;gap:14px;align-items:flex-start">
-        <div style="flex:1;min-width:0">
-          <h2 style="margin:0 0 5px;font-size:12pt;color:#1e3a5f">${i + 1}. ${esc(e.title) || 'Untitled event'}</h2>
-          <p style="margin:0 0 8px;font-size:9.5pt;color:#334155;line-height:1.45">${esc(e.description) || '—'}</p>
-          <table style="font-size:9pt;color:#475569;border-collapse:collapse">
-            <tr><td style="padding:1px 10px 1px 0;color:#64748b">Target Audience</td><td style="color:#0f172a">${esc(e.targetAudience) || '—'}</td></tr>
-            <tr><td style="padding:1px 10px 1px 0;color:#64748b">No. of Audience</td><td style="color:#0f172a">${e.audienceTotal == null ? '—' : e.audienceTotal}</td></tr>
-          </table>
-        </div>
-        ${e.photoDataUri ? `<img src="${e.photoDataUri}" style="width:130px;height:98px;object-fit:cover;border-radius:4px;border:1px solid #e2e8f0;flex:0 0 auto" />` : ''}
-      </div>
+      <h2 style="margin:0 0 5px;font-size:12pt;color:#1e3a5f">${i + 1}. ${esc(e.title) || 'Untitled event'}</h2>
+      <p style="margin:0 0 8px;font-size:9.5pt;color:#334155;line-height:1.45">${esc(e.description) || '—'}</p>
+      <table style="font-size:9pt;color:#475569;border-collapse:collapse">
+        ${row('Scope', scopeLabel(e.scope))}
+        ${row('Dates', dates(e))}
+        ${row('Venue', e.venue)}
+        ${row('Target Audience', e.targetAudience)}
+        ${row('Audience', audience(e))}
+        ${row('Coordinators', e.coordinators?.length ? e.coordinators.join(', ') : '')}
+        ${row('Collaborator', e.collaboratorName)}
+        ${row('Sponsoring Organization', e.sponsorOrg)}
+        ${row('Sponsorship Amount (INR)', e.sponsorAmount)}
+        ${row('Type of Support', e.sponsorType)}
+        ${row('Sponsorship Details', e.sponsorDetails)}
+        ${row('Outcomes', e.outcomes)}
+      </table>
     </div>`;
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>${BASE_STYLES}</style></head>
