@@ -4,7 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useForm, useFieldArray, useWatch, Controller } from 'react-hook-form';
 import { appraisalApi, type SharedDraftNote } from '../../api/appraisals';
 import toast from 'react-hot-toast';
-import { ArrowLeft, ArrowRight, Plus, Send, CheckCircle, XCircle, Clock, Lock, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, Plus, Send, CheckCircle, XCircle, Clock, Lock, AlertTriangle } from 'lucide-react';
 import FileUpload from '../../components/FileUpload';
 import { verificationApi, type ProofRow } from '../../api/verification';
 import SelectWithOther from '../../components/SelectWithOther';
@@ -443,6 +443,22 @@ export default function AppraisalEditPage() {
     }
   };
 
+  const fmt = (n: number) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : n);
+
+  const downloadDraftPdf = async () => {
+    try {
+      const blob = await appraisalApi.downloadPdf(id!);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'appraisal-draft.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('PDF download failed');
+    }
+  };
+
   const loadScore = async () => {
     setScoreLoading(true);
     try {
@@ -815,9 +831,14 @@ export default function AppraisalEditPage() {
           </span>
         )}
         {submission && (
-          <span className="ml-auto flex items-center gap-1.5 text-xs text-ink-secondary">
-            Live Self-Appraisal Total
-            <ScoreBadge value={live.selfTotal} max={500} />
+          <span className="ml-auto flex items-center gap-3 text-xs text-ink-secondary">
+            <button onClick={downloadDraftPdf} className="flex items-center gap-1 text-sm border border-surface-border px-3 py-1.5 rounded hover:bg-surface-muted text-ink-primary">
+              <Download size={14} /> Download PDF
+            </button>
+            <span className="flex items-center gap-1.5">
+              Live Self-Appraisal Total
+              <ScoreBadge value={live.selfTotal} max={500} />
+            </span>
           </span>
         )}
       </div>
@@ -891,7 +912,7 @@ export default function AppraisalEditPage() {
 
       {!readOnly && (
         <div className="mb-3 rounded-md border border-primary-200 bg-primary-50 px-4 py-2.5 text-xs text-primary-800">
-          <span className="font-semibold">Proof uploads:</span> PDF, JPG, PNG or WEBP, up to 5 MB each. For a larger file, use the <span className="font-medium">Link</span> option to paste a shareable link (e.g. Google Drive).
+          <span className="font-semibold">Proof uploads:</span> PDF only, up to 5 MB each. For a larger file, use the <span className="font-medium">Link</span> option to paste a shareable link (e.g. Google Drive).
         </div>
       )}
 
@@ -1861,8 +1882,7 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.5 Training Attended</h2>
                 <ScoreBadge value={live.cat3.training} max={25} />
               </summary>
-              {/* Was "5 for 5 days or fewer" — wrong since 2026-08-28: under 5 days scores 0. */}
-              <p className="text-xs text-ink-muted mb-3">10 for more than 5 days, 5 for exactly 5 days; shorter programmes don&apos;t score. Max 25.</p>
+              <p className="text-xs text-ink-muted mb-3">10 for more than 5 days, 5 for exactly 5 days, 2 for a shorter programme. Max 25.</p>
               {training.fields.map((field, i) => (
                 <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
                   <div><label className={labelCls}>Name</label><input {...register(`cat3Training.${i}.name`)} className={inputCls} /></div>
@@ -2150,13 +2170,13 @@ export default function AppraisalEditPage() {
                     <div key={catLabel} className="border border-surface-border rounded overflow-hidden">
                       <div className="flex justify-between items-center bg-surface-muted px-3 py-2 border-b border-surface-border">
                         <span className="text-sm font-semibold text-ink-primary">{catLabel}</span>
-                        <span className="text-sm font-bold text-primary-700">{catObj.total} / {catMax}</span>
+                        <span className="text-sm font-bold text-primary-700">{fmt(catObj.total)} / {catMax}</span>
                       </div>
                       <div className="divide-y divide-surface-border">
                         {rows.map(([rk, rv, rm]) => (
                           <div key={rk} className="flex justify-between px-3 py-1.5 text-xs">
                             <span className="text-ink-secondary">{rk}</span>
-                            <span className="font-medium text-ink-primary">{rv} / {rm}</span>
+                            <span className="font-medium text-ink-primary">{fmt(rv)} / {rm}</span>
                           </div>
                         ))}
                       </div>
@@ -2165,7 +2185,7 @@ export default function AppraisalEditPage() {
 
                   <div className="bg-primary-50 border border-primary-200 rounded p-3 flex justify-between items-center">
                     <span className="text-sm font-semibold text-primary-900">Self-Appraisal Total (Cat 1-5)</span>
-                    <span className="text-lg font-bold text-primary-900">{score.selfTotal} / 500</span>
+                    <span className="text-lg font-bold text-primary-900">{fmt(score.selfTotal)} / 500</span>
                   </div>
                   <p className="text-xs text-ink-muted">
                     Category 6 (Core Values, max 50) and final Grand Total are filled by HoD/Reviewer and not visible to you per policy.

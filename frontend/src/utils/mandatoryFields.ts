@@ -19,7 +19,6 @@ const PUB_CORE: [string, string][] = [
   ['publisher', 'Name of the Publisher'],
   ['scope', 'Level of Circulation'],
   ['paperLink', 'Link of the Paper'],
-  ['ugcCareListed', 'UGC Care Listed'],
   ['proofFile', 'Proof (1st page)'],
 ];
 

@@ -1053,6 +1053,27 @@ async function computeAnalytics(
   const deptMap = new Map<string, { code: string; name: string; faculty: number; publications: number; journals: number; conferences: number; patents: number; projects: number }>();
   const facultyMap = new Map<string, { name: string; department: string; publications: number; patents: number; projects: number }>();
 
+  // De-duplication by canonical title: a paper co-authored by two faculty is
+  // stored in each submission but counts once campus-wide and once per dept.
+  // Blank titles never collapse (unique key per row). First occurrence wins.
+  let blankSeq = 0;
+  const seenCampus = new Map<string, Set<string>>();
+  const seenDept = new Map<string, Set<string>>();
+  const newRows = (cat: string, rows: any[], deptCode: string): { campus: any[]; dept: any[] } => {
+    const cs = seenCampus.get(cat) ?? new Set<string>();
+    seenCampus.set(cat, cs);
+    const dk = `${cat}|${deptCode}`;
+    const ds = seenDept.get(dk) ?? new Set<string>();
+    seenDept.set(dk, ds);
+    const campus: any[] = [], dept: any[] = [];
+    for (const r of rows) {
+      const k = normTitle(r.title) || `__row_${blankSeq++}`;
+      if (!cs.has(k)) { cs.add(k); campus.push(r); }
+      if (!ds.has(k)) { ds.add(k); dept.push(r); }
+    }
+    return { campus, dept };
+  };
+
   for (const s of picked.values()) {
     const u = (s as any).user;
     const deptCode = u.department?.code ?? '—';
@@ -1063,48 +1084,58 @@ async function computeAnalytics(
     // Conf book chapters / book chapters / books carry no milestone date, so a
     // date window (hasRange) excludes them — matched by inRange(null).
     const confBooks = (s as any).cat2ConfBookChapters.filter((r: any) => pubGate(r) && inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.confBookChapters, r.title)));
-    const bookCh = countExtras ? (s as any).cat2BookChapters.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))).length : 0;
-    const books = countExtras ? (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))).length : 0;
+    const bookChRows = countExtras ? (s as any).cat2BookChapters.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.bookChapters, r.title))) : [];
+    const bookRows = countExtras ? (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))) : [];
     const patentRows = (s as any).cat2Patents.filter((r: any) => patentInWindow(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.patents, r.title)));
+    const projectRows = (s as any).cat2Projects.filter((r: any) => inRange(projDate(r)) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title)));
+    const bookCh = bookChRows.length;
+    const books = bookRows.length;
     const patents = patentRows.length;
-    const projects = (s as any).cat2Projects.filter((r: any) => inRange(projDate(r)) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title))).length;
+    const projects = projectRows.length;
     const pubs = journals.length + confs.length + confBooks.length + bookCh + books;
 
-    totals.journals += journals.length;
-    totals.conferences += confs.length;
-    totals.confBookChapters += confBooks.length;
-    totals.bookChapters += bookCh;
-    totals.books += books;
-    totals.publications += pubs;
-    totals.patents += patents;
-    totals.projects += projects;
+    // Per-faculty credit is NOT de-duplicated: every co-author keeps their own.
+    const f = facultyMap.get(u.id) ?? { name: u.name ?? '', department: deptCode, publications: 0, patents: 0, projects: 0 };
+    f.publications += pubs;
+    f.patents += patents;
+    f.projects += projects;
+    facultyMap.set(u.id, f);
+
+    // Campus + department figures count each distinct title once.
+    const cJ = newRows('journals', journals, deptCode), cC = newRows('confs', confs, deptCode);
+    const cCB = newRows('confBooks', confBooks, deptCode), cBC = newRows('bookCh', bookChRows, deptCode);
+    const cB = newRows('books', bookRows, deptCode), cP = newRows('patents', patentRows, deptCode);
+    const cPr = newRows('projects', projectRows, deptCode);
+
+    totals.journals += cJ.campus.length;
+    totals.conferences += cC.campus.length;
+    totals.confBookChapters += cCB.campus.length;
+    totals.bookChapters += cBC.campus.length;
+    totals.books += cB.campus.length;
+    totals.publications += cJ.campus.length + cC.campus.length + cCB.campus.length + cBC.campus.length + cB.campus.length;
+    totals.patents += cP.campus.length;
+    totals.projects += cPr.campus.length;
 
     // Indexing split by type: Scopus/WoS journals vs conference papers.
-    for (const r of journals) addIdx(r.indexed, 'journals');
-    for (const r of [...confs, ...confBooks]) addIdx(r.indexed, 'conferences');
-    for (const p of patentRows) {
+    for (const r of cJ.campus) addIdx(r.indexed, 'journals');
+    for (const r of [...cC.campus, ...cCB.campus]) addIdx(r.indexed, 'conferences');
+    for (const p of cP.campus) {
       const k = PATENT_LABEL[p.status] ?? 'Other';
       patentCounts.set(k, (patentCounts.get(k) ?? 0) + 1);
     }
-    for (const j of journals) {
+    for (const j of cJ.campus) {
       const q = ['Q1', 'Q2', 'Q3', 'Q4'].includes(j.quartile ?? '') ? j.quartile : 'Unrated';
       quartileCounts.set(q, (quartileCounts.get(q) ?? 0) + 1);
     }
 
     const d = deptMap.get(deptCode) ?? { code: deptCode, name: deptName, faculty: 0, publications: 0, journals: 0, conferences: 0, patents: 0, projects: 0 };
     d.faculty += 1;
-    d.publications += pubs;
-    d.journals += journals.length;
-    d.conferences += confs.length;
-    d.patents += patents;
-    d.projects += projects;
+    d.publications += cJ.dept.length + cC.dept.length + cCB.dept.length + cBC.dept.length + cB.dept.length;
+    d.journals += cJ.dept.length;
+    d.conferences += cC.dept.length;
+    d.patents += cP.dept.length;
+    d.projects += cPr.dept.length;
     deptMap.set(deptCode, d);
-
-    const f = facultyMap.get(u.id) ?? { name: u.name ?? '', department: deptCode, publications: 0, patents: 0, projects: 0 };
-    f.publications += pubs;
-    f.patents += patents;
-    f.projects += projects;
-    facultyMap.set(u.id, f);
   }
   totals.faculty = facultyMap.size;
 

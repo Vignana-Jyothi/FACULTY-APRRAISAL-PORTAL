@@ -430,7 +430,7 @@ export function trainingRowScore(t: { durationDays?: number | null } | null | un
   if (!Number.isFinite(days) || days <= 0) return { score: 0, reason: 'Enter the duration to score this entry' };
   if (days > 5) return { score: 10, reason: 'More than 5 days' };
   if (days >= 5) return { score: 5, reason: '5 days' };
-  return { score: 0, reason: 'Under 5 days — not scored' };
+  return { score: 2, reason: 'Under 5 days' };
 }
 
 /** 5.1 per-row working. Mirror of the backend's membershipRowScore. */

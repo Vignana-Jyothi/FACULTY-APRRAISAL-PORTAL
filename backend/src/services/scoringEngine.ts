@@ -506,13 +506,13 @@ export function countScoredRows(list: readonly any[] | null | undefined, key: ke
   return (list ?? []).filter((r) => fields.some((f) => filled(r?.[f]))).length;
 }
 
-/** 3.5 per-row working. PDF: 10 for more than 5 days, 5 for a minimum of 5 days; shorter scores nothing. */
+/** 3.5 per-row working. PDF: 10 for more than 5 days, 5 for a minimum of 5 days; a shorter programme scores 2. */
 export function trainingRowScore(t: { durationDays?: number | null }) {
   const days = Number(t.durationDays);
   if (!Number.isFinite(days) || days <= 0) return { score: 0, reason: 'Enter the duration to score this entry' };
   if (days > 5) return { score: 10, reason: 'More than 5 days' };
   if (days >= 5) return { score: 5, reason: '5 days' };
-  return { score: 0, reason: 'Under 5 days — not scored' };
+  return { score: 2, reason: 'Under 5 days' };
 }
 
 /** 5.1 per-row working. PDF: national 5, international 10, national executive 10; life membership 10 (v2 owner decision). */

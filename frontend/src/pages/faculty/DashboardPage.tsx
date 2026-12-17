@@ -106,6 +106,11 @@ export default function DashboardPage() {
   // goes on hold until they replace it. Surface it loudly so they act.
   const redSub = submissions.find((s: any) => s.redListed || s.status === 'HOLD');
 
+  const lastActivity = submissions.reduce<string | null>(
+    (latest, s: any) => (s.updatedAt && (!latest || new Date(s.updatedAt) > new Date(latest)) ? s.updatedAt : latest),
+    null,
+  );
+
   const drafts = submissions.filter((s) => s.status === 'DRAFT').length;
   const submitted = submissions.filter((s) => s.status === 'SUBMITTED' || s.status === 'UNDER_REVIEW').length;
   const approved = submissions.filter((s) => s.status === 'APPROVED').length;
@@ -143,6 +148,10 @@ export default function DashboardPage() {
           </div>
         }
       />
+
+      {lastActivity && (
+        <p className="text-xs text-ink-muted mb-4">Last activity: {new Date(lastActivity).toLocaleDateString('en-GB')}</p>
+      )}
 
       {redSub && (
         <div className="mb-5 flex items-start gap-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3">
