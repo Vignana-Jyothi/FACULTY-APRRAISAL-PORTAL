@@ -1088,17 +1088,16 @@ async function computeAnalytics(
     const bookRows = countExtras ? (s as any).cat2Books.filter((r: any) => inRange(null) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.books, r.title))) : [];
     const patentRows = (s as any).cat2Patents.filter((r: any) => patentInWindow(r) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.patents, r.title)));
     const projectRows = (s as any).cat2Projects.filter((r: any) => inRange(projDate(r)) && vk.has(analyticsVKey(ANALYTICS_PROOF_SECTION.projects, r.title)));
-    const bookCh = bookChRows.length;
-    const books = bookRows.length;
     const patents = patentRows.length;
     const projects = projectRows.length;
-    const pubs = journals.length + confs.length + confBooks.length + bookCh + books;
 
-    // Per-faculty credit is NOT de-duplicated: every co-author keeps their own.
+    // Per-faculty credit: distinct titles within THIS faculty's own rows (a title
+    // under two pub types is one publication); every co-author keeps their own.
+    const distinctOwn = (rows: any[]) => new Set(rows.map((r: any) => normTitle(r.title) || `__row_${blankSeq++}`)).size;
     const f = facultyMap.get(u.id) ?? { name: u.name ?? '', department: deptCode, publications: 0, patents: 0, projects: 0 };
-    f.publications += pubs;
-    f.patents += patents;
-    f.projects += projects;
+    f.publications += distinctOwn([...journals, ...confs, ...confBooks, ...bookChRows, ...bookRows]);
+    f.patents += distinctOwn(patentRows);
+    f.projects += distinctOwn(projectRows);
     facultyMap.set(u.id, f);
 
     // Campus + department figures count each distinct title once.
