@@ -155,6 +155,7 @@ router.delete('/admin/cadre-targets/:id', authenticate, roleGuard(CONFIG), cadre
 
 // Appraisals
 router.get('/appraisals', authenticate, appraisal.listAppraisals);
+router.get('/appraisals/claimants', authenticate, appraisal.getClaimedAuthors);
 router.post('/appraisals', authenticate, appraisal.createAppraisal);
 router.get('/appraisals/:id', authenticate, appraisal.getAppraisal);
 router.put('/appraisals/:id', authenticate, appraisal.updateAppraisal);

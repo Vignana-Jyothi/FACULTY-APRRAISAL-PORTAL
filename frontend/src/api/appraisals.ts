@@ -4,6 +4,9 @@ export const appraisalApi = {
   list: (params?: Record<string, string>) =>
     api.get('/appraisals', { params }).then((r) => r.data),
   get: (id: string) => api.get(`/appraisals/${id}`).then((r) => r.data),
+  // Who already claimed each 2.1 paper in my department (name only, by title key).
+  claimants: (): Promise<{ claims: { titleKey: string; name: string }[] }> =>
+    api.get('/appraisals/claimants').then((r) => r.data),
   create: (academicYearId: string) =>
     api.post('/appraisals', { academicYearId }).then((r) => r.data),
   update: (id: string, data: any) =>

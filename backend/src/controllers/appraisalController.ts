@@ -18,6 +18,7 @@ import { normalizePublicationAuthors } from '../utils/publicationAuthors';
 import { wouldWipeDraft } from '../utils/wipeGuard';
 import { submitOpensAt, formatOpensAt } from '../services/submitGate';
 import { pruneDeadProofUrls } from '../utils/proofPointers';
+import { titleKey } from '../utils/titleKey';
 
 const FULL_INCLUDE = {
   cat1Courses: true,
@@ -98,6 +99,38 @@ function serializeByRole(req: Request, sub: any) {
     return serializeSubmissionForReviewer(sub, review);
   }
   return serializeSubmissionStripped(sub, review);
+}
+
+// Who already claimed each 2.1 paper in the requester's department this year,
+// keyed by canonical title. Display only; the requester's own claims are left out.
+export async function getClaimedAuthors(req: Request, res: Response) {
+  const user = req.user!;
+  const year = await prisma.academicYear.findFirst({ where: { submissionOpen: true }, orderBy: { startDate: 'desc' } });
+  if (!year) return res.json({ claims: [] });
+  const me = await prisma.user.findUnique({ where: { id: user.id }, select: { departmentId: true } });
+  if (!me?.departmentId) return res.json({ claims: [] });
+
+  const subs = await prisma.appraisalSubmission.findMany({
+    where: { academicYearId: year.id, user: { departmentId: me.departmentId } },
+    select: {
+      user: { select: { id: true, name: true } },
+      cat2Journals: { select: { title: true, claimedBySelf: true } },
+      cat2Conferences: { select: { title: true, claimedBySelf: true } },
+      cat2ConfBookChapters: { select: { title: true, claimedBySelf: true } },
+    },
+  });
+
+  const map = new Map<string, string>();
+  for (const s of subs) {
+    if (s.user.id === user.id) continue;
+    const rows = [...s.cat2Journals, ...s.cat2Conferences, ...s.cat2ConfBookChapters];
+    for (const row of rows) {
+      if (row.claimedBySelf !== true) continue;
+      const k = titleKey(row.title);
+      if (k && !map.has(k)) map.set(k, s.user.name);
+    }
+  }
+  res.json({ claims: Array.from(map, ([k, name]) => ({ titleKey: k, name })) });
 }
 
 export async function listAppraisals(req: Request, res: Response) {

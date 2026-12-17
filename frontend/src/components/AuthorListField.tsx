@@ -57,20 +57,21 @@ type ClaimProps = {
   onChange: (allFromCampus: boolean | null, claimedBySelf: boolean | null) => void;
   readOnly?: boolean;
   name: string;
+  claimedByName?: string | null;
 };
 
-export function PublicationClaimFields({ ownerName, allFromCampus, claimedBySelf, onChange, readOnly, name }: ClaimProps) {
+export function PublicationClaimFields({ ownerName, allFromCampus, claimedBySelf, onChange, readOnly, name, claimedByName }: ClaimProps) {
   return (
     <div className="rounded border border-surface-border bg-surface-muted/40 p-2.5">
-      <div className="text-xs font-medium text-ink-secondary">Are all the authors from VNRVJIET?</div>
+      <div className="text-xs font-medium text-ink-secondary">Are there authors from VNRVJIET?</div>
       <div className="mt-1 flex gap-4 text-sm">
         <label className="flex items-center gap-1.5">
           <input type="radio" name={`${name}-campus`} checked={allFromCampus === true} onChange={() => onChange(true, claimedBySelf)} disabled={readOnly} />
-          Yes, all from VNRVJIET
+          Authors from VNRVJIET
         </label>
         <label className="flex items-center gap-1.5">
           <input type="radio" name={`${name}-campus`} checked={allFromCampus === false} onChange={() => onChange(false, null)} disabled={readOnly} />
-          No, some are from other institutions
+          No authors from VNRVJIET
         </label>
       </div>
 
@@ -95,10 +96,13 @@ export function PublicationClaimFields({ ownerName, allFromCampus, claimedBySelf
         </div>
       )}
       {allFromCampus === false && (
-        <p className="mt-2 text-xs text-ink-muted">Co-authors from other institutions — you can claim this paper for VNRVJIET.</p>
+        <p className="mt-2 text-xs text-ink-muted">No VNRVJIET authors listed on this paper.</p>
       )}
       {allFromCampus == null && (
         <p className="mt-2 text-xs text-amber-700">Answer this to score the paper.</p>
+      )}
+      {claimedByName && (
+        <p className="mt-2 text-xs text-primary-700">Already claimed by {claimedByName} (VNRVJIET co-author).</p>
       )}
     </div>
   );

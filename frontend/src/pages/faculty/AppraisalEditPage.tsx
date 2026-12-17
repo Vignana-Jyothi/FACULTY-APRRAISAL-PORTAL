@@ -294,6 +294,13 @@ export default function AppraisalEditPage() {
   // empty defaults and wipe every section of the draft.
   const loadedRef = useRef(false);
 
+  const [claimants, setClaimants] = useState<Record<string, string>>({});
+  useEffect(() => {
+    appraisalApi.claimants()
+      .then((r) => setClaimants(Object.fromEntries(r.claims.map((c) => [c.titleKey, c.name]))))
+      .catch(() => setClaimants({}));
+  }, []);
+
   useEffect(() => {
     appraisalApi.get(id!).then((sub) => {
       setSubmission(sub);
@@ -715,6 +722,7 @@ export default function AppraisalEditPage() {
   // 2.1 author list + campus/claim questions for one row (`base` is its form
   // path, e.g. "cat2Journals.0"). Writes the list, the campus answer and
   // whether the owner claims it; the legacy `authors` text follows the list.
+  const claimantFor = (title: any) => { const k = titleKey(title); return k ? (claimants[k] ?? null) : null; };
   const authorBlock = (base: string, row: any) => {
     const authors: string[] = Array.isArray(row?.authorList) ? row.authorList : [];
     const set = (field: string, value: unknown) => setValue(`${base}.${field}` as any, value as any, { shouldDirty: true });
@@ -738,6 +746,7 @@ export default function AppraisalEditPage() {
           allFromCampus={row?.allAuthorsFromCampus ?? null}
           claimedBySelf={row?.claimedBySelf ?? null}
           readOnly={readOnly}
+          claimedByName={claimantFor(row?.title)}
           onChange={(all, self) => { set('allAuthorsFromCampus', all); set('claimedBySelf', self); }}
         />
       </div>
