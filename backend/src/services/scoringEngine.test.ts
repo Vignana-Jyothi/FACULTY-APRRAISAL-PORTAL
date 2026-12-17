@@ -306,7 +306,7 @@ describe('Category 3 — Faculty Development', () => {
     const s = computeScore(emptySubmission({
       cat3Training: [{ durationDays: 6 }, { durationDays: 5 }, { durationDays: 2 }],
     }));
-    expect(s.cat3.training).toBe(15); // 10 (>5 days) + 5 (exactly 5) + 0 (2 days is below the PDF minimum)
+    expect(s.cat3.training).toBe(17); // 10 (>5 days) + 5 (exactly 5) + 2 (2 days is under 5)
   });
 });
 
@@ -498,8 +498,8 @@ describe('sample appraisal — form alignment', () => {
   // Was 85 until the 2026-08-28 PDF review: this faculty logged three 1-day
   // programmes, which collected 5 marks each even though the form grants 5 only
   // from a minimum of 5 days. Only the 30-day programme scores now.
-  it('Category 3 = 70', () => { expect(s.cat3.total).toBe(70); });
+  it('Category 3 = 76', () => { expect(s.cat3.total).toBe(76); });
   it('Category 4 = 50', () => { expect(s.cat4.total).toBe(50); });
   it('Category 5 = 40', () => { expect(s.cat5.total).toBe(40); });
-  it('self total = 390', () => { expect(s.selfTotal).toBe(390); });
+  it('self total = 396', () => { expect(s.selfTotal).toBe(396); });
 });

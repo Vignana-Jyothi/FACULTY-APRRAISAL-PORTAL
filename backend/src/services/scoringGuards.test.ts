@@ -41,10 +41,15 @@ describe('1.1 lectures — engagement needs a planned figure', () => {
   });
 });
 
-describe('3.5 training — the PDF grants 5 only from a minimum of 5 days', () => {
-  it('scores nothing below five days (was 5 for any duration)', () => {
-    expect(score({ cat3Training: [{ durationDays: 3 }] }).cat3.training).toBe(0);
+describe('3.5 training — below five days scores 2, five days scores 5, above five scores 10', () => {
+  it('scores 2 for a programme shorter than five days', () => {
+    expect(score({ cat3Training: [{ durationDays: 3 }] }).cat3.training).toBe(2);
+  });
+
+  it('scores nothing when the duration is missing, zero or invalid', () => {
     expect(score({ cat3Training: [{ durationDays: 0 }] }).cat3.training).toBe(0);
+    expect(score({ cat3Training: [{ durationDays: -1 }] }).cat3.training).toBe(0);
+    expect(score({ cat3Training: [{ durationDays: null }] }).cat3.training).toBe(0);
   });
 
   it('scores 5 at exactly five days and 10 above', () => {
