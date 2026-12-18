@@ -1057,6 +1057,8 @@ async function computeAnalytics(
   // stored in each submission but counts once campus-wide and once per dept.
   // Blank titles never collapse (unique key per row). First occurrence wins.
   let blankSeq = 0;
+  const seenPubCampus = new Set<string>();
+  const seenPubDept = new Map<string, Set<string>>();
   const seenCampus = new Map<string, Set<string>>();
   const seenDept = new Map<string, Set<string>>();
   const newRows = (cat: string, rows: any[], deptCode: string): { campus: any[]; dept: any[] } => {
@@ -1101,6 +1103,17 @@ async function computeAnalytics(
     facultyMap.set(u.id, f);
 
     // Campus + department figures count each distinct title once.
+    // Publications = distinct non-blank titles across all five types combined
+    // (one title = one publication, like loadTitleGroups / the Excel export).
+    let dps = seenPubDept.get(deptCode);
+    if (!dps) { dps = new Set<string>(); seenPubDept.set(deptCode, dps); }
+    let deptNew = 0;
+    for (const r of [...journals, ...confs, ...confBooks, ...bookChRows, ...bookRows]) {
+      const k = normTitle(r.title);
+      if (!k) continue;
+      if (!seenPubCampus.has(k)) { seenPubCampus.add(k); totals.publications += 1; }
+      if (!dps.has(k)) { dps.add(k); deptNew += 1; }
+    }
     const cJ = newRows('journals', journals, deptCode), cC = newRows('confs', confs, deptCode);
     const cCB = newRows('confBooks', confBooks, deptCode), cBC = newRows('bookCh', bookChRows, deptCode);
     const cB = newRows('books', bookRows, deptCode), cP = newRows('patents', patentRows, deptCode);
@@ -1111,7 +1124,6 @@ async function computeAnalytics(
     totals.confBookChapters += cCB.campus.length;
     totals.bookChapters += cBC.campus.length;
     totals.books += cB.campus.length;
-    totals.publications += cJ.campus.length + cC.campus.length + cCB.campus.length + cBC.campus.length + cB.campus.length;
     totals.patents += cP.campus.length;
     totals.projects += cPr.campus.length;
 
@@ -1129,7 +1141,7 @@ async function computeAnalytics(
 
     const d = deptMap.get(deptCode) ?? { code: deptCode, name: deptName, faculty: 0, publications: 0, journals: 0, conferences: 0, patents: 0, projects: 0 };
     d.faculty += 1;
-    d.publications += cJ.dept.length + cC.dept.length + cCB.dept.length + cBC.dept.length + cB.dept.length;
+    d.publications += deptNew;
     d.journals += cJ.dept.length;
     d.conferences += cC.dept.length;
     d.patents += cP.dept.length;

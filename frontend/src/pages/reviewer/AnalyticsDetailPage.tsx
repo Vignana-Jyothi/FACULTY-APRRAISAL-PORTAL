@@ -92,6 +92,7 @@ export default function AnalyticsDetailPage() {
   const [status, setStatus] = useState('');
   const [yearSel, setYearSel] = useState('');
   const [deptSel, setDeptSel] = useState('');
+  const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
 
@@ -137,6 +138,13 @@ export default function AnalyticsDetailPage() {
   };
 
   const items = data?.items ?? [];
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return items;
+    return items.filter((it) =>
+      String(it.title ?? '').toLowerCase().includes(needle) ||
+      String(it.faculty ?? '').toLowerCase().includes(needle));
+  }, [items, q]);
   const funding = useMemo(() => (type === 'projects' ? (data?.charts?.totalFundingLakhs as number | undefined) : undefined), [data, type]);
   const inputCls = 'border border-surface-border rounded px-3 py-2 text-sm bg-surface-base';
 
@@ -160,6 +168,9 @@ export default function AnalyticsDetailPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3 mb-5">
+        <label className="text-xs text-ink-secondary">Search
+          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or faculty" className={`block mt-1 ${inputCls}`} />
+        </label>
         <label className="text-xs text-ink-secondary">From date
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`block mt-1 ${inputCls}`} />
         </label>
@@ -197,13 +208,13 @@ export default function AnalyticsDetailPage() {
       ) : (
         <>
           <div className="flex flex-wrap gap-3 mb-5">
-            <StatTile icon={<Download size={18} />} label={`${cfg.title} found`} value={items.length} color="primary" />
+            <StatTile icon={<Download size={18} />} label={`${cfg.title} found`} value={shown.length} color="primary" />
             {funding !== undefined && <StatTile icon={<Download size={18} />} label="Total funding (Lakhs)" value={funding} color="success" />}
           </div>
 
           {/* Table */}
           <Card className="mb-5 overflow-x-auto">
-            {items.length === 0 ? (
+            {shown.length === 0 ? (
               <p className="text-sm text-ink-muted py-6 text-center">No {cfg.title.toLowerCase()} match these filters.</p>
             ) : (
               <table className="w-full text-sm">
@@ -213,7 +224,7 @@ export default function AnalyticsDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((it, i) => (
+                  {shown.map((it, i) => (
                     <tr key={i} className="border-b border-surface-border/60">
                       {cfg.cols.map((c) => <td key={c.key} className="py-2 pr-3 text-ink-secondary align-top">{String(it[c.key] ?? '')}</td>)}
                     </tr>
