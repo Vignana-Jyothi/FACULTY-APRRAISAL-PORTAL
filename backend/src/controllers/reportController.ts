@@ -1097,7 +1097,7 @@ async function computeAnalytics(
     // under two pub types is one publication); every co-author keeps their own.
     const distinctOwn = (rows: any[]) => new Set(rows.map((r: any) => normTitle(r.title) || `__row_${blankSeq++}`)).size;
     const f = facultyMap.get(u.id) ?? { name: u.name ?? '', department: deptCode, publications: 0, patents: 0, projects: 0 };
-    f.publications += distinctOwn([...journals, ...confs, ...confBooks, ...bookChRows, ...bookRows]);
+    f.publications += distinctOwn([...journals, ...confs, ...confBooks]);
     f.patents += distinctOwn(patentRows);
     f.projects += distinctOwn(projectRows);
     facultyMap.set(u.id, f);
@@ -1108,7 +1108,7 @@ async function computeAnalytics(
     let dps = seenPubDept.get(deptCode);
     if (!dps) { dps = new Set<string>(); seenPubDept.set(deptCode, dps); }
     let deptNew = 0;
-    for (const r of [...journals, ...confs, ...confBooks, ...bookChRows, ...bookRows]) {
+    for (const r of [...journals, ...confs, ...confBooks]) {
       const k = normTitle(r.title);
       if (!k) continue;
       if (!seenPubCampus.has(k)) { seenPubCampus.add(k); totals.publications += 1; }
@@ -1154,8 +1154,7 @@ async function computeAnalytics(
   const publicationTypes = [
     { type: 'Journals', count: totals.journals },
     { type: 'Conferences', count: totals.conferences },
-    { type: 'Book Chapters', count: totals.bookChapters + totals.confBookChapters },
-    { type: 'Books', count: totals.books },
+    { type: 'Conference Book Chapters', count: totals.confBookChapters },
   ].filter((t) => t.count > 0);
   const INDEX_ORDER = ['Scopus', 'Web of Science', 'SCI', 'SCIE', 'ESCI', 'ICI', 'Not indexed'];
   const indexBreakdown = [...indexMap.entries()].map(([index, v]) => ({ index, journals: v.journals, conferences: v.conferences }))
@@ -1414,7 +1413,7 @@ async function computeAnalyticsDetail(
   const statusOk = (s: string | null) => !want || want === 'ALL' || s === want;
 
   const include: any = { user: { select: { id: true, name: true, employeeCode: true, designation: true, department: { select: { code: true, name: true } } } } };
-  if (p.type === 'publications') { include.cat2Journals = true; include.cat2Conferences = true; }
+  if (p.type === 'publications') { include.cat2Journals = true; include.cat2Conferences = true; include.cat2ConfBookChapters = true; }
   else if (p.type === 'patents') include.cat2Patents = true;
   else include.cat2Projects = true;
   include.proofVerifications = { select: { section: true, item: true, status: true } };
@@ -1449,16 +1448,20 @@ async function computeAnalyticsDetail(
       const rows = [
         ...(s as any).cat2Journals.map((r: any) => ({ kind: 'Journal', venue: r.journalName, ...r })),
         ...(s as any).cat2Conferences.map((r: any) => ({ kind: 'Conference', venue: r.conferenceName, ...r })),
+        ...(s as any).cat2ConfBookChapters.map((r: any) => ({ kind: 'Conf. Book Chapter', venue: r.conferenceName, ...r })),
       ];
       for (const r of rows) {
         // Only published papers are in scope; status filter is exact (Published vs Indexed).
         const published = r.status === 'PUBLISHED' || r.status === 'INDEXED' || (r.status == null && r.indexed !== 'NONE');
         if (!published) continue;
-        const sec = r.kind === 'Conference' ? ANALYTICS_PROOF_SECTION.conferences : ANALYTICS_PROOF_SECTION.journals;
+        const sec = r.kind === 'Conference' ? ANALYTICS_PROOF_SECTION.conferences
+          : r.kind === 'Conf. Book Chapter' ? ANALYTICS_PROOF_SECTION.confBookChapters
+          : ANALYTICS_PROOF_SECTION.journals;
         if (!vk.has(analyticsVKey(sec, r.title))) continue;
         const effStatus = r.status ?? (r.indexed !== 'NONE' ? 'INDEXED' : 'PUBLISHED');
         if (!statusOk(effStatus)) continue;
-        if (!inRange(r.dateOfPub)) continue;
+        // Conf. book chapters are undated in the overview (a date window excludes them); mirror that.
+        if (!inRange(r.kind === 'Conf. Book Chapter' ? null : r.dateOfPub)) continue;
         items.push({
           ...base, type: r.kind, title: r.title ?? '', venue: r.venue ?? '', circulation: scopeLabel(r.scope),
           authors: r.authors ?? '', authorPosition: r.authorPosition ?? '', quartile: r.quartile ?? '',
