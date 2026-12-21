@@ -1909,11 +1909,11 @@ export default function AppraisalEditPage() {
               <div className="mt-3">{proofField('cat3AdvQual.proofFile', 'Degree / Proof')}</div>
             </details>
 
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-semibold text-ink-primary">Conferences / Seminars / Workshops Attended</h2>
+            <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
+              <summary className="flex items-center justify-between cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
+                <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">Conferences / Seminars / Workshops Attended</h2>
                 <ScoreBadge value={live.cat3.conferencesAttended} max={20} />
-              </div>
+              </summary>
               <p className="text-xs text-ink-muted mb-3">Score 10 per entry, max 20.</p>
               {expandCollapseAll('cat3ConferencesAttended', conferencesAttended.fields.length)}
               {conferencesAttended.fields.map((field, i) => (
@@ -1928,7 +1928,7 @@ export default function AppraisalEditPage() {
                 </CollapsibleRow>
               ))}
               {addRowBtn('Add Conference Attended', () => appendOpen(conferencesAttended, 'cat3ConferencesAttended', { paperTitle: '', authors: '', conferenceName: '', period: '', proofFile: '' }))}
-            </div>
+            </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
               <summary className="flex items-center justify-between cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
