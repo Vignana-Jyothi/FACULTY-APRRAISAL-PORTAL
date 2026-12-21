@@ -173,7 +173,7 @@ function CollapsibleRow({ summary, flagged, open, forced, onToggle, onRemove, ch
   if (!open) {
     return (
       <div className="border border-surface-border rounded p-3 mb-2 flex items-center justify-between gap-3">
-        <div className="text-sm text-ink-secondary truncate min-w-0">{summary || <span className="text-ink-muted">New row — click Edit to fill</span>}{flagged && <span className="text-amber-600 text-xs ml-2">• incomplete</span>}</div>
+        <div className="flex-1 text-sm text-ink-secondary truncate min-w-0">{summary || <span className="text-ink-muted">New row — click Edit to fill</span>}{flagged && <span className="text-amber-600 text-xs ml-2">• incomplete</span>}</div>
         <button type="button" onClick={onToggle} className="text-primary-600 hover:text-primary-700 text-xs shrink-0">Edit</button>
       </div>
     );
