@@ -118,6 +118,71 @@ const ROW_CONTENT_FIELDS: Record<string, string[]> = {
   cat5Differentiators: ['name'],
   cat5Internships: ['industryOrInst'],
 };
+// Fields shown in a collapsed row's one-line summary, per field-array name.
+const ROW_SUMMARY_FIELDS: Record<string, string[]> = {
+  cat1Courses: ['courseName', 'section', 'level'],
+  cat1CourseResults: ['courseName', 'section', 'courseStatus'],
+  cat1Projects: ['course', 'projectType', 'count'],
+  cat1EContent: ['contentName', 'nature'],
+  cat1ICT: ['courseName', 'platform'],
+  cat2Journals: ['title', 'journalName', 'status'],
+  cat2Conferences: ['title', 'conferenceName', 'status'],
+  cat2ConfBookChapters: ['title', 'conferenceName'],
+  cat2Books: ['title', 'publisher'],
+  cat2BookChapters: ['title', 'publisher'],
+  cat2Patents: ['title', 'status'],
+  cat2Projects: ['title', 'fundingAgency', 'status'],
+  cat2Consultancy: ['name', 'agency', 'amountLakhs'],
+  cat2Guidance: ['studentName', 'thesisTitle'],
+  cat2ResearchGroups: ['groupName'],
+  cat2Linkages: ['instituteName'],
+  cat2IndustryLinkages: ['industryName'],
+  cat2Startups: ['groupName', 'activity'],
+  cat3Organised: ['title', 'scope', 'period'],
+  cat3ConferencesAttended: ['paperTitle', 'conferenceName'],
+  cat3ResourcePerson: ['programName', 'topic'],
+  cat3Editorial: ['orgOrJournal', 'natureOfContrib'],
+  cat3Training: ['name', 'durationDays'],
+  cat3IntlTravel: ['purpose', 'placeOrUniv'],
+  cat4AdminResp: ['responsibility', 'level'],
+  cat4StudentAct: ['activityName'],
+  cat5Memberships: ['association'],
+  cat5Awards: ['awardType', 'organization'],
+  cat5Differentiators: ['name', 'role'],
+  cat5Internships: ['industryOrInst', 'studentBatch'],
+};
+// '' when every summary field is empty.
+function rowSummary(arrayName: string, row: any): string {
+  return (ROW_SUMMARY_FIELDS[arrayName] ?? [])
+    .map((f) => (row?.[f] == null ? '' : String(row[f]).trim()))
+    .filter(Boolean)
+    .join(' · ');
+}
+
+// Collapsed: one-line summary + Edit. Open: the row's fields + Done/Remove.
+// `forced` rows (new, blank, flagged, or read-only) cannot be collapsed.
+function CollapsibleRow({ summary, open, forced, onToggle, onRemove, children }: {
+  summary: string; open: boolean; forced: boolean; onToggle: () => void; onRemove: () => void; children: React.ReactNode;
+}) {
+  if (!open) {
+    return (
+      <div className="border border-surface-border rounded p-3 mb-2 flex items-center justify-between gap-3">
+        <div className="text-sm text-ink-secondary truncate min-w-0">{summary || <span className="text-ink-muted">New row — click Edit to fill</span>}</div>
+        <button type="button" onClick={onToggle} className="text-primary-600 hover:text-primary-700 text-xs shrink-0">Edit</button>
+      </div>
+    );
+  }
+  return (
+    <div className="border border-surface-border rounded p-3 mb-2">
+      {children}
+      <div className="flex items-center gap-4 mt-2">
+        {!forced && <button type="button" onClick={onToggle} className="text-primary-600 hover:text-primary-700 text-xs">Done</button>}
+        <button type="button" onClick={onRemove} className="text-red-400 text-xs">Remove</button>
+      </div>
+    </div>
+  );
+}
+
 const hasText = (row: any, fields: string[]) =>
   fields.some((f) => typeof row?.[f] === 'string' && /[a-z0-9]/i.test(row[f]));
 
@@ -289,6 +354,7 @@ export default function AppraisalEditPage() {
   const awards = useFieldArray({ control, name: 'cat5Awards' });
   const differentiators = useFieldArray({ control, name: 'cat5Differentiators' });
   const internships = useFieldArray({ control, name: 'cat5Internships' });
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
 
   // False until the draft is in the form. A save before then would PUT the
   // empty defaults and wipe every section of the draft.
@@ -798,6 +864,50 @@ export default function AppraisalEditPage() {
     );
   };
 
+  // Row open/closed state, keyed `${arrayName}.${index}`. Absent = collapsed.
+  const toggleRow = (key: string) => setOpenRows((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const appendOpen = (fa: { fields: unknown[]; append: (v: any) => void }, name: string, payload: any) => {
+    const key = `${name}.${fa.fields.length}`;
+    fa.append(payload);
+    setOpenRows((prev) => new Set(prev).add(key));
+  };
+  const rowProps = (name: string, i: number, fa: { remove: (i: number) => void }, flagged = false) => {
+    const key = `${name}.${i}`;
+    const summary = rowSummary(name, (watchedValues as any)?.[name]?.[i]);
+    const forced = readOnly || flagged || !summary;
+    return {
+      summary,
+      forced,
+      open: forced || openRows.has(key),
+      onToggle: () => toggleRow(key),
+      onRemove: () => {
+        fa.remove(i);
+        // Later rows shift down one index — carry their open state with them.
+        setOpenRows((prev) => {
+          const next = new Set<string>();
+          for (const k of prev) {
+            if (!k.startsWith(`${name}.`)) { next.add(k); continue; }
+            const idx = Number(k.slice(name.length + 1));
+            if (idx < i) next.add(k); else if (idx > i) next.add(`${name}.${idx - 1}`);
+          }
+          return next;
+        });
+      },
+    };
+  };
+  const expandCollapseAll = (name: string, count: number) => (!readOnly && count > 1) ? (
+    <div className="flex justify-end gap-3 mb-1 text-xs">
+      <button type="button" className="text-primary-600 hover:text-primary-700"
+        onClick={() => setOpenRows((prev) => { const next = new Set(prev); for (let k = 0; k < count; k++) next.add(`${name}.${k}`); return next; })}>Expand all</button>
+      <button type="button" className="text-primary-600 hover:text-primary-700"
+        onClick={() => setOpenRows((prev) => { const next = new Set<string>(); for (const k of prev) if (!k.startsWith(`${name}.`)) next.add(k); return next; })}>Collapse all</button>
+    </div>
+  ) : null;
+
   const addRowBtn = (label: string, onClick: () => void) => (
     <button type="button" onClick={onClick} className="flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700 mt-2">
       <Plus size={14} /> {label}
@@ -955,8 +1065,9 @@ export default function AppraisalEditPage() {
               </summary>
               <p className="text-xs text-ink-muted mb-3">Per course: engagement (periods conducted ÷ planned) 96–100% → 10, 90–95% → 8, 80–89% → 6, below 80% → 4, plus 5 if a novel pedagogical method was used for at least 25% of the periods. Section max 40.</p>
               <p className="text-xs text-ink-muted mb-3">Lecture delivery score from periods conducted vs planned (+ novel pedagogy).</p>
+              {expandCollapseAll('cat1Courses', courses.fields.length)}
               {courses.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat1Courses', i, courses)}>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <label className={labelCls}>Course Name</label>
@@ -1034,10 +1145,9 @@ export default function AppraisalEditPage() {
                       </div>
                     );
                   })()}
-                  <button type="button" onClick={() => courses.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Course', () => courses.append({ courseName: '', section: '',level: 'BTECH', courseType: 'THEORY', yearSem: '', periodPlanned: 0, periodsConducted: 0, novelPedagogyUsed: false, novelPedagogyMethod: '' }))}
+              {addRowBtn('Add Course', () => appendOpen(courses, 'cat1Courses', { courseName: '', section: '',level: 'BTECH', courseType: 'THEORY', yearSem: '', periodPlanned: 0, periodsConducted: 0, novelPedagogyUsed: false, novelPedagogyMethod: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1047,11 +1157,12 @@ export default function AppraisalEditPage() {
               </summary>
               <p className="text-xs text-ink-muted mb-3">Per course max 20 — Attendance = (avg attendance % ÷ 100) × 5, Feedback out of 5, Results = (pass % ÷ 100) × 10. Section max 80.</p>
               <p className="text-xs text-ink-muted mb-3">Pick the course status first. An <strong>ongoing</strong> course has no feedback or results yet, so only class size and attendance are entered and scored; a <strong>completed</strong> course captures all fields.</p>
+              {expandCollapseAll('cat1CourseResults', courseResults.fields.length)}
               {courseResults.fields.map((field, i) => {
                 // Ongoing → attendance only (feedback + results come at completion).
                 const ongoing = (watchedValues as any)?.cat1CourseResults?.[i]?.courseStatus === 'ONGOING';
                 return (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat1CourseResults', i, courseResults)}>
                   <div className="grid grid-cols-4 gap-3">
                     <div className="col-span-2">
                       <label className={labelCls}>Name of the Course</label>
@@ -1089,11 +1200,10 @@ export default function AppraisalEditPage() {
                       </>
                     )}
                   </div>
-                  <button type="button" onClick={() => courseResults.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Course Result', () => courseResults.append({ courseName: '', section: '',courseStatus: 'COMPLETED', classSize: 0, avgAttendancePct: 0, feedbackReceived: 0, passPercentage: 0 }))}
+              {addRowBtn('Add Course Result', () => appendOpen(courseResults, 'cat1CourseResults', { courseName: '', section: '',courseStatus: 'COMPLETED', classSize: 0, avgAttendancePct: 0, feedbackReceived: 0, passPercentage: 0 }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1102,8 +1212,10 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat1.projects} max={20} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">B.Tech: mini project 2, major project 5 for each batch. M.Tech: mini project 3, major project 5 for each student. Section max 20.</p>
+              {expandCollapseAll('cat1Projects', projects.fields.length)}
               {projects.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat1Projects', i, projects)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className={labelCls}>Course Level</label>
                     <select {...register(`cat1Projects.${i}.course`)} className={inputCls}>
@@ -1128,7 +1240,6 @@ export default function AppraisalEditPage() {
                           <label className={labelCls}>Number of Projects Guided ({row.course === 'MTECH' ? 'students' : 'batches'})</label>
                           <input {...numField(`cat1Projects.${i}.count`, { min: 0, integer: true })} className={inputCls} />
                         </div>
-                        <button type="button" onClick={() => projects.remove(i)} className="text-red-400 text-xs">Remove</button>
                         <div className="col-span-3 text-xs text-ink-muted -mt-1">
                           {r.rate} per {r.unit} × {r.count} = <span className="font-medium text-ink-secondary">{r.score}</span>
                         </div>
@@ -1136,8 +1247,9 @@ export default function AppraisalEditPage() {
                     );
                   })()}
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Project Row', () => projects.append({ course: 'BTECH', projectType: 'MINI', count: 0 }))}
+              {addRowBtn('Add Project Row', () => appendOpen(projects, 'cat1Projects', { course: 'BTECH', projectType: 'MINI', count: 0 }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1146,8 +1258,9 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat1.eContent} max={5} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">2 marks for each e-content or other instructional material developed, with evidence — paste the link to it. Content is internally audited. Section max 5.</p>
+              {expandCollapseAll('cat1EContent', eContent.fields.length)}
               {eContent.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat1EContent', i, eContent)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Course Name (B.Tech/M.Tech)</label><input {...register(`cat1EContent.${i}.courseName`)} className={inputCls} placeholder="e.g. Data Structures — B.Tech" /></div>
                     <div><label className={labelCls}>Name of the Content</label><input {...register(`cat1EContent.${i}.contentName`)} className={inputCls} /></div>
@@ -1167,10 +1280,9 @@ export default function AppraisalEditPage() {
                       ? <div className="mt-2 text-xs text-ink-muted">Evidence link given → <span className="font-medium text-ink-secondary">2</span></div>
                       : <div className="mt-2 text-xs text-amber-700">Add the evidence link (https://…) to score this item — currently 0.</div>;
                   })()}
-                  <button type="button" onClick={() => eContent.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add e-Content', () => eContent.append({ courseName: '', contentName: '', nature: 'Video', evidenceFile: '' }))}
+              {addRowBtn('Add e-Content', () => appendOpen(eContent, 'cat1EContent', { courseName: '', contentName: '', nature: 'Video', evidenceFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1179,8 +1291,9 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat1.ict} max={5} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">LMS usage (Google Classroom, Moodle, MS Teams, etc.), online quizzes, digital assignments, flipped classrooms — 2 marks for each course with documentary evidence (paste the link). Section max 5.</p>
+              {expandCollapseAll('cat1ICT', ict.fields.length)}
               {ict.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat1ICT', i, ict)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Course Name (B.Tech/M.Tech)</label><input {...register(`cat1ICT.${i}.courseName`)} className={inputCls} placeholder="e.g. Data Structures — B.Tech" /></div>
                     <div>
@@ -1203,10 +1316,9 @@ export default function AppraisalEditPage() {
                       ? <div className="mt-2 text-xs text-ink-muted">Evidence link given → <span className="font-medium text-ink-secondary">2</span></div>
                       : <div className="mt-2 text-xs text-amber-700">Add the evidence link (https://…) to score this course — currently 0.</div>;
                   })()}
-                  <button type="button" onClick={() => ict.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add ICT Usage', () => ict.append({ courseName: '', platform: 'Google Classroom', natureOfUse: 'Assignments', evidenceFile: '' }))}
+              {addRowBtn('Add ICT Usage', () => appendOpen(ict, 'cat1ICT', { courseName: '', platform: 'Google Classroom', natureOfUse: 'Assignments', evidenceFile: '' }))}
             </details>
           </div>
         )}
@@ -1227,12 +1339,13 @@ export default function AppraisalEditPage() {
                 </span>
               </summary>
               <p className="text-xs text-ink-muted mb-3">2.1 Research Papers Published in Journals / Conferences / Book Chapters — max 60 across A, B and C. 15 for each paper in an SCI / SCIE / WoS or Scopus journal (ESCI, ICI and unindexed journals score 0). 10 for each indexed conference paper or indexed book chapter from a conference.</p>
+              {expandCollapseAll('cat2Journals', journals.fields.length)}
               {journals.fields.map((field, i) => {
                 const jStatus = (watchedValues as any)?.cat2Journals?.[i]?.status ?? '';
                 const jPublished = jStatus === 'PUBLISHED' || jStatus === 'INDEXED';
                 const jIndexed = jStatus === 'INDEXED';
                 return (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Journals', i, journals, !jStatus || publicationMandatoryMissing((watchedValues as any)?.cat2Journals?.[i], 'journal').length > 0)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Publication</label><input {...register(`cat2Journals.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Journal</label><input {...register(`cat2Journals.${i}.journalName`)} className={inputCls} /></div>
@@ -1274,11 +1387,10 @@ export default function AppraisalEditPage() {
                   {jStatus && publicationLine('journal', (watchedValues as any)?.cat2Journals?.[i])}
                   {mandatoryBlock(publicationMandatoryMissing((watchedValues as any)?.cat2Journals?.[i], 'journal'))}
                   {!jStatus && <p className="mt-2 text-xs text-amber-700">Choose a status to continue.</p>}
-                  <button type="button" onClick={() => journals.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Journal', () => journals.append({ title: '', journalName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', indexed: 'NONE', impactFactor: 0, impactFactorSource: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', proofFile: '', indexProofFile: '' }))}
+              {addRowBtn('Add Journal', () => appendOpen(journals, 'cat2Journals', { title: '', journalName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', indexed: 'NONE', impactFactor: 0, impactFactorSource: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', proofFile: '', indexProofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1289,12 +1401,13 @@ export default function AppraisalEditPage() {
                   <ScoreBadge value={live.cat2.publications} max={60} />
                 </span>
               </summary>
+              {expandCollapseAll('cat2Conferences', conferences.fields.length)}
               {conferences.fields.map((field, i) => {
                 const cStatus = (watchedValues as any)?.cat2Conferences?.[i]?.status ?? '';
                 const cPublished = cStatus === 'PUBLISHED' || cStatus === 'INDEXED';
                 const cIndexed = cStatus === 'INDEXED';
                 return (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Conferences', i, conferences, !cStatus || publicationMandatoryMissing((watchedValues as any)?.cat2Conferences?.[i], 'conference').length > 0)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Publication</label><input {...register(`cat2Conferences.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Conference Proceedings</label><input {...register(`cat2Conferences.${i}.conferenceName`)} className={inputCls} /></div>
@@ -1332,11 +1445,10 @@ export default function AppraisalEditPage() {
                   {cStatus && publicationLine('conference', (watchedValues as any)?.cat2Conferences?.[i])}
                   {mandatoryBlock(publicationMandatoryMissing((watchedValues as any)?.cat2Conferences?.[i], 'conference'))}
                   {!cStatus && <p className="mt-2 text-xs text-amber-700">Choose a status to continue.</p>}
-                  <button type="button" onClick={() => conferences.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Conference', () => conferences.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', presentationStatus: '', proofFile: '', indexProofFile: '' }))}
+              {addRowBtn('Add Conference', () => appendOpen(conferences, 'cat2Conferences', { title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], status: '', volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', publisher: '', scope: '', paperLink: '', venueLink: '', ugcCareListed: '', presentationStatus: '', proofFile: '', indexProofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1348,8 +1460,9 @@ export default function AppraisalEditPage() {
                 </span>
               </summary>
               <p className="text-xs text-ink-muted mb-3">Book chapters derived from a conference proceeding — 10 each when indexed, part of 2.1. Other book chapters belong in 2.3.</p>
+              {expandCollapseAll('cat2ConfBookChapters', confBookChapters.fields.length)}
               {confBookChapters.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2ConfBookChapters', i, confBookChapters)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Chapter</label><input {...register(`cat2ConfBookChapters.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Name of the Conference Proceedings</label><input {...register(`cat2ConfBookChapters.${i}.conferenceName`)} className={inputCls} /></div>
@@ -1367,10 +1480,9 @@ export default function AppraisalEditPage() {
                     {proofField(`cat2ConfBookChapters.${i}.proofFile`)}
                   </div>
                   {publicationLine('chapter', (watchedValues as any)?.cat2ConfBookChapters?.[i])}
-                  <button type="button" onClick={() => confBookChapters.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Conference Book Chapter', () => confBookChapters.append({ title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', proofFile: '' }))}
+              {addRowBtn('Add Conference Book Chapter', () => appendOpen(confBookChapters, 'cat2ConfBookChapters', { title: '', conferenceName: '', authors: '', authorList: [''], allAuthorsFromCampus: null, claimedBySelf: null, authorPosition: '', authorRoles: [], volume: '', issueNo: '', pageNos: '', dateOfPub: '', issn: '', doi: '', impactFactor: 0, indexed: 'NONE', quartile: '', proofFile: '' }))}
             </details>
 
 
@@ -1408,8 +1520,9 @@ export default function AppraisalEditPage() {
               <p className="text-xs text-ink-muted mb-3">International publisher: author 10, editor 5. National publisher: author 5, editor 3. Books and chapters share one maximum of 10. Choose National or International for every entry — a row without it scores 0.</p>
 
               <h3 className="text-sm font-semibold text-ink-secondary mb-2">Books</h3>
+              {expandCollapseAll('cat2Books', books.fields.length)}
               {books.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Books', i, books)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Book</label><input {...register(`cat2Books.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Authors (as appeared on the book)</label><input {...register(`cat2Books.${i}.authors`)} className={inputCls} /></div>
@@ -1420,14 +1533,14 @@ export default function AppraisalEditPage() {
                     {proofField(`cat2Books.${i}.proofFile`, 'Cover / Proof')}
                   </div>
                   {bookLine((watchedValues as any)?.cat2Books?.[i], false)}
-                  <button type="button" onClick={() => books.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Book', () => books.append({ title: '', authors: '', publisher: '', isbn: '', isEdited: false, scope: null, proofFile: '' }))}
+              {addRowBtn('Add Book', () => appendOpen(books, 'cat2Books', { title: '', authors: '', publisher: '', isbn: '', isEdited: false, scope: null, proofFile: '' }))}
 
               <h3 className="text-sm font-semibold text-ink-secondary mt-5 mb-2">Academic Book Chapters</h3>
+              {expandCollapseAll('cat2BookChapters', bookChapters.fields.length)}
               {bookChapters.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2BookChapters', i, bookChapters)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Chapter / Article</label><input {...register(`cat2BookChapters.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Authors (as appeared on the chapter)</label><input {...register(`cat2BookChapters.${i}.authors`)} className={inputCls} /></div>
@@ -1443,10 +1556,9 @@ export default function AppraisalEditPage() {
                     {proofField(`cat2BookChapters.${i}.proofFile`, 'Cover / Proof')}
                   </div>
                   {bookLine((watchedValues as any)?.cat2BookChapters?.[i], true)}
-                  <button type="button" onClick={() => bookChapters.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Book Chapter', () => bookChapters.append({ title: '', authors: '', authorPosition: '', authorRoles: [], publisher: '', isbn: '', chapterNo: '', isEdited: false, scope: null, proofFile: '' }))}
+              {addRowBtn('Add Book Chapter', () => appendOpen(bookChapters, 'cat2BookChapters', { title: '', authors: '', authorPosition: '', authorRoles: [], publisher: '', isbn: '', chapterNo: '', isEdited: false, scope: null, proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1455,8 +1567,9 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.patents} max={20} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">Published 5, Granted 10 — for any kind of IPR. A filing alone scores 0. Transfer of Technology: choose Type of IPR → Other and describe it. Max 20.</p>
+              {expandCollapseAll('cat2Patents', patents.fields.length)}
               {patents.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Patents', i, patents, patentMandatoryMissing((watchedValues as any)?.cat2Patents?.[i]).length > 0)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Patent / Design / etc.</label><input {...register(`cat2Patents.${i}.title`)} className={inputCls} /></div>
                     <div>
@@ -1545,10 +1658,9 @@ export default function AppraisalEditPage() {
                     );
                   })()}
                   {mandatoryBlock(patentMandatoryMissing((watchedValues as any)?.cat2Patents?.[i]))}
-                  <button type="button" onClick={() => patents.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Patent', () => patents.append({ title: '', country: 'India', inventors: '', status: 'FILED', iprType: '', iprTypeOther: '', patentType: '', applicantIsInstitute: false, appNumber: '', dateOfFiling: '', dateOfPub: '', dateOfGrant: '', validDuration: '' }))}
+              {addRowBtn('Add Patent', () => appendOpen(patents, 'cat2Patents', { title: '', country: 'India', inventors: '', status: 'FILED', iprType: '', iprTypeOther: '', patentType: '', applicantIsInstitute: false, appNumber: '', dateOfFiling: '', dateOfPub: '', dateOfGrant: '', validDuration: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1557,12 +1669,13 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.sponsoredProjects} max={20} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">Ongoing 20 and Applied 5 for each project, up to a maximum of 20. Completed projects are listed for the record but do not score.</p>
+              {expandCollapseAll('cat2Projects', cat2Proj.fields.length)}
               {cat2Proj.fields.map((field, i) => {
                 const row = (watchedValues as any)?.cat2Projects?.[i] ?? {};
                 const r = sponsoredProjectRowScore(row);
                 const statusReg = register(`cat2Projects.${i}.status`);
                 return (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Projects', i, cat2Proj)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Title of the Project</label><input {...register(`cat2Projects.${i}.title`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Funding Agency</label><input {...register(`cat2Projects.${i}.fundingAgency`)} className={inputCls} /></div>
@@ -1608,11 +1721,10 @@ export default function AppraisalEditPage() {
                     {r.reason} → <span className="font-medium">{r.score}</span>
                     {sponsoredProjectWarnings(row).map((w) => <span key={w} className="block text-amber-700 mt-0.5">⚠ {w}</span>)}
                   </div>
-                  <button type="button" onClick={() => cat2Proj.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Project', () => cat2Proj.append({ title: '', fundingAgency: '', amountLakhs: 0, role: 'PI', status: 'APPLIED', durationPeriod: '', dateOfApplication: '', dateOfGrant: '' }))}
+              {addRowBtn('Add Project', () => appendOpen(cat2Proj, 'cat2Projects', { title: '', fundingAgency: '', amountLakhs: 0, role: 'PI', status: 'APPLIED', durationPeriod: '', dateOfApplication: '', dateOfGrant: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1621,17 +1733,19 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.consultancy} max={10} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">Per project, by amount: up to Rs. 1 lakh 2, up to 2 lakh 4, up to 5 lakh 6, up to 10 lakh 8, above 10 lakh 10. Max 10.</p>
+              {expandCollapseAll('cat2Consultancy', consultancy.fields.length)}
               {consultancy.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Consultancy', i, consultancy)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Name of Consultancy Project</label><input {...register(`cat2Consultancy.${i}.name`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Consulting / Sponsoring Agency</label><input {...register(`cat2Consultancy.${i}.agency`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Amount (Rs. Lakhs)</label><input type="number" min={0} step="0.1" {...register(`cat2Consultancy.${i}.amountLakhs`, { valueAsNumber: true })} className={inputCls} /></div>
                   {proofField(`cat2Consultancy.${i}.proofFile`)}
-                  <button type="button" onClick={() => consultancy.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={consultancyRowScore((watchedValues as any)?.cat2Consultancy?.[i])} />
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Consultancy', () => consultancy.append({ name: '', agency: '', amountLakhs: 0, proofFile: '' }))}
+              {addRowBtn('Add Consultancy', () => appendOpen(consultancy, 'cat2Consultancy', { name: '', agency: '', amountLakhs: 0, proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1640,8 +1754,10 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.guidance} max={5} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">Ph.D. guide 5 per candidate, co-guide 3. Max 5.</p>
+              {expandCollapseAll('cat2Guidance', guidance.fields.length)}
               {guidance.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Guidance', i, guidance)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Research Scholar Name</label><input {...register(`cat2Guidance.${i}.studentName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>University</label><input {...register(`cat2Guidance.${i}.university`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Thesis Title</label><input {...register(`cat2Guidance.${i}.thesisTitle`)} className={inputCls} /></div>
@@ -1652,10 +1768,10 @@ export default function AppraisalEditPage() {
                     </label>
                   </div>
                   {proofField(`cat2Guidance.${i}.proofFile`)}
-                  <button type="button" onClick={() => guidance.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Guidance', () => guidance.append({ studentName: '', university: '', thesisTitle: '', isGuide: true, proofFile: '' }))}
+              {addRowBtn('Add Guidance', () => appendOpen(guidance, 'cat2Guidance', { studentName: '', university: '', thesisTitle: '', isGuide: true, proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1664,20 +1780,22 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.researchGroups} max={5} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">5 for participation with a tangible outcome — an entry with no outcome scores 0. Max 5.</p>
+              {expandCollapseAll('cat2ResearchGroups', researchGroups.fields.length)}
               {researchGroups.fields.map((field, i) => {
                 const row = (watchedValues as any)?.cat2ResearchGroups?.[i] ?? {};
                 return (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2ResearchGroups', i, researchGroups)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Group Name</label><input {...register(`cat2ResearchGroups.${i}.groupName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Size</label><input type="number" {...register(`cat2ResearchGroups.${i}.size`, { valueAsNumber: true })} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2ResearchGroups.${i}.outcome`)} className={inputCls} /></div>
                   {proofField(`cat2ResearchGroups.${i}.proofFile`)}
-                  <button type="button" onClick={() => researchGroups.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.groupName, row.outcome)} />
                 </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Research Group', () => researchGroups.append({ groupName: '', size: 1, outcome: '', proofFile: '' }))}
+              {addRowBtn('Add Research Group', () => appendOpen(researchGroups, 'cat2ResearchGroups', { groupName: '', size: 1, outcome: '', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1686,19 +1804,21 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.linkages} max={10} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">Record any collaboration with an outside university, research lab or institute here. 5 per collaboration with an outcome (joint paper / project / shared facilities / student projects) — no outcome scores 0. Max 10 together with industry linkages below.</p>
+              {expandCollapseAll('cat2Linkages', linkages.fields.length)}
               {linkages.fields.map((field, i) => {
                 const row = (watchedValues as any)?.cat2Linkages?.[i] ?? {};
                 return (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Linkages', i, linkages)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Institution Name</label><input {...register(`cat2Linkages.${i}.instituteName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Contact Person</label><input {...register(`cat2Linkages.${i}.contactPerson`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2Linkages.${i}.outcome`)} className={inputCls} /></div>
-                  <button type="button" onClick={() => linkages.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.instituteName, row.outcome)} />
                 </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Institution Collaboration', () => linkages.append({ instituteName: '', contactPerson: '', outcome: '' }))}
+              {addRowBtn('Add Institution Collaboration', () => appendOpen(linkages, 'cat2Linkages', { instituteName: '', contactPerson: '', outcome: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1711,19 +1831,21 @@ export default function AppraisalEditPage() {
                 <span className="text-xs text-ink-muted whitespace-nowrap">counted in 2.9 above</span>
               </summary>
               <p className="text-xs text-ink-muted mb-3">Collaborations with a company or industry body. Scored together with the institution collaborations above — 5 per linkage with an outcome, 10 max across both.</p>
+              {expandCollapseAll('cat2IndustryLinkages', industryLinkages.fields.length)}
               {industryLinkages.fields.map((field, i) => {
                 const row = (watchedValues as any)?.cat2IndustryLinkages?.[i] ?? {};
                 return (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2IndustryLinkages', i, industryLinkages)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Industry Name</label><input {...register(`cat2IndustryLinkages.${i}.industryName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Contact Person</label><input {...register(`cat2IndustryLinkages.${i}.contactPerson`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2IndustryLinkages.${i}.outcome`)} className={inputCls} /></div>
-                  <button type="button" onClick={() => industryLinkages.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.industryName, row.outcome)} />
                 </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Industry Linkage', () => industryLinkages.append({ industryName: '', contactPerson: '', outcome: '' }))}
+              {addRowBtn('Add Industry Linkage', () => appendOpen(industryLinkages, 'cat2IndustryLinkages', { industryName: '', contactPerson: '', outcome: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1732,19 +1854,21 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat2.startups} max={5} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">5 per activity with an outcome — no outcome scores 0. Max 5.</p>
+              {expandCollapseAll('cat2Startups', startups.fields.length)}
               {startups.fields.map((field, i) => {
                 const row = (watchedValues as any)?.cat2Startups?.[i] ?? {};
                 return (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat2Startups', i, startups)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Group Name</label><input {...register(`cat2Startups.${i}.groupName`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Activity</label><input {...register(`cat2Startups.${i}.activity`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome (required to score)</label><input {...register(`cat2Startups.${i}.outcome`)} className={inputCls} /></div>
-                  <button type="button" onClick={() => startups.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={outcomeRowScore(row.groupName, row.outcome)} />
                 </div>
+                </CollapsibleRow>
                 );
               })}
-              {addRowBtn('Add Startup', () => startups.append({ groupName: '', activity: '', outcome: '' }))}
+              {addRowBtn('Add Startup', () => appendOpen(startups, 'cat2Startups', { groupName: '', activity: '', outcome: '' }))}
             </details>
           </div>
         )}
@@ -1784,17 +1908,19 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat3.conferencesAttended} max={20} />
               </div>
               <p className="text-xs text-ink-muted mb-3">Score 10 per entry, max 20.</p>
+              {expandCollapseAll('cat3ConferencesAttended', conferencesAttended.fields.length)}
               {conferencesAttended.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3ConferencesAttended', i, conferencesAttended)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Paper Title</label><input {...register(`cat3ConferencesAttended.${i}.paperTitle`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Authors</label><input {...register(`cat3ConferencesAttended.${i}.authors`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Conference / Seminar / Workshop</label><input {...register(`cat3ConferencesAttended.${i}.conferenceName`)} className={inputCls} /></div>
                   {periodDates(`cat3ConferencesAttended.${i}`, 'period')}
                   {proofField(`cat3ConferencesAttended.${i}.proofFile`, 'Certificate')}
-                  <button type="button" onClick={() => conferencesAttended.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Conference Attended', () => conferencesAttended.append({ paperTitle: '', authors: '', conferenceName: '', period: '', proofFile: '' }))}
+              {addRowBtn('Add Conference Attended', () => appendOpen(conferencesAttended, 'cat3ConferencesAttended', { paperTitle: '', authors: '', conferenceName: '', period: '', proofFile: '' }))}
             </div>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1802,8 +1928,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.2 Programs Organised</h2>
                 <ScoreBadge value={live.cat3.organisedPrograms} max={20} />
               </summary>
+              {expandCollapseAll('cat3Organised', organised.fields.length)}
               {organised.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3Organised', i, organised)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Title</label><input {...register(`cat3Organised.${i}.title`)} className={inputCls} /></div>
                   {periodDates(`cat3Organised.${i}`, 'period')}
                   <div><label className={labelCls}>Sponsor</label><input {...register(`cat3Organised.${i}.sponsor`)} className={inputCls} /></div>
@@ -1818,10 +1946,10 @@ export default function AppraisalEditPage() {
                     </select>
                   </div>
                   {proofField(`cat3Organised.${i}.proofFile`)}
-                  <button type="button" onClick={() => organised.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Program', () => organised.append({ title: '', period: '', sponsor: '', scope: 'NATIONAL', status: 'Completed', proofFile: '' }))}
+              {addRowBtn('Add Program', () => appendOpen(organised, 'cat3Organised', { title: '', period: '', sponsor: '', scope: 'NATIONAL', status: 'Completed', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1829,8 +1957,9 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.3 Resource Person</h2>
                 <ScoreBadge value={live.cat3.resourcePerson} max={20} />
               </summary>
+              {expandCollapseAll('cat3ResourcePerson', resourcePerson.fields.length)}
               {resourcePerson.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3ResourcePerson', i, resourcePerson)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>Program Type</label>
@@ -1843,10 +1972,9 @@ export default function AppraisalEditPage() {
                     <div><label className={labelCls}>Organised By</label><input {...register(`cat3ResourcePerson.${i}.organisedBy`)} className={inputCls} /></div>
                     {proofField(`cat3ResourcePerson.${i}.proofFile`, 'Certificate')}
                   </div>
-                  <button type="button" onClick={() => resourcePerson.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Resource Person Role', () => resourcePerson.append({ programType: 'FDP', programName: '', topic: '', duration: '', venue: '', organisedBy: '', proofFile: '' }))}
+              {addRowBtn('Add Resource Person Role', () => appendOpen(resourcePerson, 'cat3ResourcePerson', { programType: 'FDP', programName: '', topic: '', duration: '', venue: '', organisedBy: '', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1854,8 +1982,9 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.4 Editorial / Review Roles</h2>
                 <ScoreBadge value={live.cat3.editorial} max={20} />
               </summary>
+              {expandCollapseAll('cat3Editorial', editorial.fields.length)}
               {editorial.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3Editorial', i, editorial)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>Nature of Contribution</label>
@@ -1871,10 +2000,9 @@ export default function AppraisalEditPage() {
                     {periodDates(`cat3Editorial.${i}`, 'dateDuration')}
                     {proofField(`cat3Editorial.${i}.proofFile`)}
                   </div>
-                  <button type="button" onClick={() => editorial.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Editorial Role', () => editorial.append({ natureOfContrib: 'Editorial Board', orgOrJournal: '', scope: 'NATIONAL', dateDuration: '', proofFile: '' }))}
+              {addRowBtn('Add Editorial Role', () => appendOpen(editorial, 'cat3Editorial', { natureOfContrib: 'Editorial Board', orgOrJournal: '', scope: 'NATIONAL', dateDuration: '', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1883,17 +2011,19 @@ export default function AppraisalEditPage() {
                 <ScoreBadge value={live.cat3.training} max={25} />
               </summary>
               <p className="text-xs text-ink-muted mb-3">10 for more than 5 days, 5 for exactly 5 days, 2 for a shorter programme. Max 25.</p>
+              {expandCollapseAll('cat3Training', training.fields.length)}
               {training.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3Training', i, training)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Name</label><input {...register(`cat3Training.${i}.name`)} className={inputCls} /></div>
                   {periodDates(`cat3Training.${i}`, 'period', 'durationDays')}
                   <div><label className={labelCls}>Duration (Days, auto)</label><input type="number" readOnly {...register(`cat3Training.${i}.durationDays`, { valueAsNumber: true })} className={`${inputCls} bg-surface-muted`} /></div>
                   {proofField(`cat3Training.${i}.proofFile`, 'Certificate')}
-                  <button type="button" onClick={() => training.remove(i)} className="text-red-400 text-xs">Remove</button>
                   <RowNote r={trainingRowScore((watchedValues as any)?.cat3Training?.[i])} />
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Training', () => training.append({ name: '', period: '', durationDays: 0 }))}
+              {addRowBtn('Add Training', () => appendOpen(training, 'cat3Training', { name: '', period: '', durationDays: 0 }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1901,8 +2031,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.6 International Travel</h2>
                 <ScoreBadge value={live.cat3.intlTravel} max={5} />
               </summary>
+              {expandCollapseAll('cat3IntlTravel', intlTravel.fields.length)}
               {intlTravel.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat3IntlTravel', i, intlTravel)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Purpose</label><input {...register(`cat3IntlTravel.${i}.purpose`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Place / University</label><input {...register(`cat3IntlTravel.${i}.placeOrUniv`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Outcome</label><input {...register(`cat3IntlTravel.${i}.outcome`)} className={inputCls} /></div>
@@ -1916,10 +2048,10 @@ export default function AppraisalEditPage() {
                     </select>
                   </div>
                   {proofField(`cat3IntlTravel.${i}.proofFile`)}
-                  <button type="button" onClick={() => intlTravel.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Travel', () => intlTravel.append({ purpose: '', placeOrUniv: '', outcome: '', fundingSource: '', proofFile: '' }))}
+              {addRowBtn('Add Travel', () => appendOpen(intlTravel, 'cat3IntlTravel', { purpose: '', placeOrUniv: '', outcome: '', fundingSource: '', proofFile: '' }))}
             </details>
           </div>
         )}
@@ -1936,8 +2068,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">4.1 Admin Responsibilities</h2>
                 <ScoreBadge value={live.cat4.adminResp} max={40} />
               </summary>
+              {expandCollapseAll('cat4AdminResp', adminResp.fields.length)}
               {adminResp.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat4AdminResp', i, adminResp)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Responsibility</label><input {...register(`cat4AdminResp.${i}.responsibility`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Level</label>
                     <select {...register(`cat4AdminResp.${i}.level`)} className={inputCls}>
@@ -1946,10 +2080,10 @@ export default function AppraisalEditPage() {
                   </div>
                   <div><label className={labelCls}>Work Involved</label><input {...register(`cat4AdminResp.${i}.workInvolved`)} className={inputCls} /></div>
                   {periodDates(`cat4AdminResp.${i}`, 'period')}
-                  <button type="button" onClick={() => adminResp.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Responsibility', () => adminResp.append({ responsibility: '', level: 'Department', workInvolved: '', period: '1 Semester', proofFile: '' }))}
+              {addRowBtn('Add Responsibility', () => appendOpen(adminResp, 'cat4AdminResp', { responsibility: '', level: 'Department', workInvolved: '', period: '1 Semester', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -1957,14 +2091,16 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">4.2 Student Activities</h2>
                 <ScoreBadge value={live.cat4.studentActivities} max={10} />
               </summary>
+              {expandCollapseAll('cat4StudentAct', studentAct.fields.length)}
               {studentAct.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat4StudentAct', i, studentAct)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Activity</label><input {...register(`cat4StudentAct.${i}.activityName`)} className={inputCls} /></div>
                   {periodDates(`cat4StudentAct.${i}`, 'period')}
-                  <button type="button" onClick={() => studentAct.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Activity', () => studentAct.append({ activityName: '', period: '', proofFile: '' }))}
+              {addRowBtn('Add Activity', () => appendOpen(studentAct, 'cat4StudentAct', { activityName: '', period: '', proofFile: '' }))}
             </details>
           </div>
         )}
@@ -1981,8 +2117,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">5.1 Professional Association</h2>
                 <ScoreBadge value={live.cat5.memberships} max={15} />
               </summary>
+              {expandCollapseAll('cat5Memberships', memberships.fields.length)}
               {memberships.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-2 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat5Memberships', i, memberships)}>
+                <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Association</label><input {...register(`cat5Memberships.${i}.association`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Status</label>
                     <select {...register(`cat5Memberships.${i}.status`)} className={inputCls}>
@@ -1992,10 +2130,10 @@ export default function AppraisalEditPage() {
                       <option value="life_member">Life Membership</option>
                     </select>
                   </div>
-                  <button type="button" onClick={() => memberships.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Membership', () => memberships.append({ association: '', status: 'national_member', proofFile: '' }))}
+              {addRowBtn('Add Membership', () => appendOpen(memberships, 'cat5Memberships', { association: '', status: 'national_member', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -2003,8 +2141,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">5.2 Awards</h2>
                 <ScoreBadge value={live.cat5.awards} max={10} />
               </summary>
+              {expandCollapseAll('cat5Awards', awards.fields.length)}
               {awards.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat5Awards', i, awards)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Award Title</label><input {...register(`cat5Awards.${i}.awardType`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Organization</label><input {...register(`cat5Awards.${i}.organization`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Level</label>
@@ -2015,10 +2155,10 @@ export default function AppraisalEditPage() {
                     </select>
                   </div>
                   {proofField(`cat5Awards.${i}.proofFile`, 'Certificate')}
-                  <button type="button" onClick={() => awards.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Award', () => awards.append({ awardType: '', organization: '', level: 'national' }))}
+              {addRowBtn('Add Award', () => appendOpen(awards, 'cat5Awards', { awardType: '', organization: '', level: 'national' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -2026,8 +2166,10 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">5.3 Differentiators</h2>
                 <ScoreBadge value={live.cat5.differentiators} max={20} />
               </summary>
+              {expandCollapseAll('cat5Differentiators', differentiators.fields.length)}
               {differentiators.fields.map((field, i) => (
-                <div key={field.id} className="grid grid-cols-3 gap-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat5Differentiators', i, differentiators)}>
+                <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Name</label><input {...register(`cat5Differentiators.${i}.name`)} className={inputCls} /></div>
                   <div>
                     <label className={labelCls}>Role</label>
@@ -2037,10 +2179,10 @@ export default function AppraisalEditPage() {
                       <option value="initiating">Initiating, shaping &amp; executing</option>
                     </select>
                   </div>
-                  <button type="button" onClick={() => differentiators.remove(i)} className="text-red-400 text-xs">Remove</button>
                 </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Differentiator', () => differentiators.append({ name: '', role: 'participating', proofFile: '' }))}
+              {addRowBtn('Add Differentiator', () => appendOpen(differentiators, 'cat5Differentiators', { name: '', role: 'participating', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
@@ -2048,18 +2190,18 @@ export default function AppraisalEditPage() {
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">5.4 Student Internships Arranged</h2>
                 <ScoreBadge value={live.cat5.internships} max={5} />
               </summary>
+              {expandCollapseAll('cat5Internships', internships.fields.length)}
               {internships.fields.map((field, i) => (
-                <div key={field.id} className="border border-surface-border rounded p-3 mb-2">
+                <CollapsibleRow key={field.id} {...rowProps('cat5Internships', i, internships)}>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={labelCls}>Industry / Institute</label><input {...register(`cat5Internships.${i}.industryOrInst`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Student Batch</label><input {...register(`cat5Internships.${i}.studentBatch`)} className={inputCls} /></div>
                     <div><label className={labelCls}>Internship Details</label><input {...register(`cat5Internships.${i}.internshipDetails`)} className={inputCls} /></div>
                     {periodDates(`cat5Internships.${i}`, 'period')}
                   </div>
-                  <button type="button" onClick={() => internships.remove(i)} className="text-red-400 text-xs mt-2">Remove</button>
-                </div>
+                </CollapsibleRow>
               ))}
-              {addRowBtn('Add Internship', () => internships.append({ industryOrInst: '', studentBatch: '', internshipDetails: '', period: '', proofFile: '' }))}
+              {addRowBtn('Add Internship', () => appendOpen(internships, 'cat5Internships', { industryOrInst: '', studentBatch: '', internshipDetails: '', period: '', proofFile: '' }))}
             </details>
           </div>
         )}
