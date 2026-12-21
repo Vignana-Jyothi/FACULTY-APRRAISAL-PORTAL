@@ -350,7 +350,6 @@ export default function AppraisalEditPage() {
   const startups = useFieldArray({ control, name: 'cat2Startups' });
   const industryLinkages = useFieldArray({ control, name: 'cat2IndustryLinkages' });
   const organised = useFieldArray({ control, name: 'cat3Organised' });
-  const conferencesAttended = useFieldArray({ control, name: 'cat3ConferencesAttended' });
   const resourcePerson = useFieldArray({ control, name: 'cat3ResourcePerson' });
   const editorial = useFieldArray({ control, name: 'cat3Editorial' });
   const training = useFieldArray({ control, name: 'cat3Training' });
@@ -1912,27 +1911,6 @@ export default function AppraisalEditPage() {
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
               <summary className="flex items-center justify-between cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-                <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">Conferences / Seminars / Workshops Attended</h2>
-                <ScoreBadge value={live.cat3.conferencesAttended} max={20} />
-              </summary>
-              <p className="text-xs text-ink-muted mb-3">Score 10 per entry, max 20.</p>
-              {expandCollapseAll('cat3ConferencesAttended', conferencesAttended.fields.length)}
-              {conferencesAttended.fields.map((field, i) => (
-                <CollapsibleRow key={field.id} {...rowProps('cat3ConferencesAttended', i, conferencesAttended)}>
-                <div className="grid grid-cols-2 gap-3">
-                  <div><label className={labelCls}>Paper Title</label><input {...register(`cat3ConferencesAttended.${i}.paperTitle`)} className={inputCls} /></div>
-                  <div><label className={labelCls}>Authors</label><input {...register(`cat3ConferencesAttended.${i}.authors`)} className={inputCls} /></div>
-                  <div><label className={labelCls}>Conference / Seminar / Workshop</label><input {...register(`cat3ConferencesAttended.${i}.conferenceName`)} className={inputCls} /></div>
-                  {periodDates(`cat3ConferencesAttended.${i}`, 'period')}
-                  {proofField(`cat3ConferencesAttended.${i}.proofFile`, 'Certificate')}
-                </div>
-                </CollapsibleRow>
-              ))}
-              {addRowBtn('Add Conference Attended', () => appendOpen(conferencesAttended, 'cat3ConferencesAttended', { paperTitle: '', authors: '', conferenceName: '', period: '', proofFile: '' }))}
-            </details>
-
-            <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
-              <summary className="flex items-center justify-between cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
                 <h2 className="font-semibold text-ink-primary before:content-['▸'] before:mr-2 before:inline-block before:text-ink-muted before:transition-transform group-open:before:rotate-90">3.2 Programs Organised</h2>
                 <ScoreBadge value={live.cat3.organisedPrograms} max={20} />
               </summary>
@@ -2304,7 +2282,6 @@ export default function AppraisalEditPage() {
                     ['Category 3 — Faculty Development', score.cat3, 100, [
                       ['3.1 Advanced Qualification', score.cat3.advQual, 10],
                       ['3.2 Programs Organised', score.cat3.organisedPrograms, 20],
-                      ['Conferences Attended', score.cat3.conferencesAttended, 20],
                       ['3.3 Resource Person', score.cat3.resourcePerson, 20],
                       ['3.4 Editorial', score.cat3.editorial, 20],
                       ['3.5 Training', score.cat3.training, 25],

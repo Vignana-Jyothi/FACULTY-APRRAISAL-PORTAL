@@ -199,7 +199,6 @@ export interface ScoreBreakdown {
   cat3: {
     advQual: number;
     organisedPrograms: number;
-    conferencesAttended: number;
     resourcePerson: number;
     editorial: number;
     training: number;
@@ -401,7 +400,7 @@ export function advQualScore(q: Cat3AdvQualInput | null | undefined) {
 
 /** Flat marks per entry (section caps still apply). Mirror of the backend's PER_ENTRY. */
 export const PER_ENTRY = {
-  organisedPrograms: 10, conferencesAttended: 10, resourcePerson: 10, editorial: 10, intlTravel: 5,
+  organisedPrograms: 10, resourcePerson: 10, editorial: 10, intlTravel: 5,
   adminResp: 10, studentActivities: 5, internships: 5,
 } as const;
 
@@ -410,7 +409,6 @@ export const PER_ENTRY = {
 // auto-row never earns marks in the live badge either.
 const SCORED_ROW_FIELDS: Record<string, string[]> = {
   cat3Organised: ['title'],
-  cat3ConferencesAttended: ['paperTitle', 'conferenceName'],
   cat3ResourcePerson: ['programName', 'topic'],
   cat3Editorial: ['orgOrJournal'],
   cat3IntlTravel: ['purpose', 'placeOrUniv'],
@@ -561,9 +559,6 @@ function scoreCategory3(v: ScoreFormValues) {
   // 3.2 Organised Programs (max 20, 10 each) — only rows with real content.
   const organisedPrograms = Math.min(countScoredRows(v.cat3Organised, 'cat3Organised') * PER_ENTRY.organisedPrograms, 20);
 
-  // Conferences / Seminars / Workshops Attended — local, un-numbered (max 20, 10 each)
-  const conferencesAttended = Math.min(countScoredRows(v.cat3ConferencesAttended, 'cat3ConferencesAttended') * PER_ENTRY.conferencesAttended, 20);
-
   // 3.3 Resource Person (max 20, 10 each)
   const resourcePerson = Math.min(countScoredRows(v.cat3ResourcePerson, 'cat3ResourcePerson') * PER_ENTRY.resourcePerson, 20);
 
@@ -579,10 +574,10 @@ function scoreCategory3(v: ScoreFormValues) {
   const intlTravel = Math.min(countScoredRows(v.cat3IntlTravel, 'cat3IntlTravel') * PER_ENTRY.intlTravel, 5);
 
   const total = Math.min(
-    advQual + organisedPrograms + conferencesAttended + resourcePerson + editorial + training + intlTravel,
+    advQual + organisedPrograms + resourcePerson + editorial + training + intlTravel,
     100
   );
-  return { advQual, organisedPrograms, conferencesAttended, resourcePerson, editorial, training, intlTravel, total };
+  return { advQual, organisedPrograms, resourcePerson, editorial, training, intlTravel, total };
 }
 
 function scoreCategory4(v: ScoreFormValues) {

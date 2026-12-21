@@ -88,7 +88,6 @@ export interface ScoreBreakdown {
   cat3: {
     advQual: number;
     organisedPrograms: number;
-    conferencesAttended: number;
     resourcePerson: number;
     editorial: number;
     training: number;
@@ -480,7 +479,7 @@ export function advQualScore(q: {
  * section's cap still applies. Exported so the views print the same figures.
  */
 export const PER_ENTRY = {
-  organisedPrograms: 10, conferencesAttended: 10, resourcePerson: 10, editorial: 10, intlTravel: 5,
+  organisedPrograms: 10, resourcePerson: 10, editorial: 10, intlTravel: 5,
   adminResp: 10, studentActivities: 5, internships: 5,
 } as const;
 
@@ -491,7 +490,6 @@ export const PER_ENTRY = {
 // blank-row strip ran. The identifier fields are the same table that strip uses.
 export const SCORED_ROW_FIELDS: Record<string, string[]> = {
   cat3Organised: ['title'],
-  cat3ConferencesAttended: ['paperTitle', 'conferenceName'],
   cat3ResourcePerson: ['programName', 'topic'],
   cat3Editorial: ['orgOrJournal'],
   cat3IntlTravel: ['purpose', 'placeOrUniv'],
@@ -612,10 +610,6 @@ function scoreCategory3(s: FullSubmission) {
   // 3.2 Organised Programs (max 20, 10 each) — only rows with real content.
   const organisedPrograms = Math.min(countScoredRows(s.cat3Organised, 'cat3Organised') * PER_ENTRY.organisedPrograms, 20);
 
-  // Conferences / Seminars / Workshops Attended (max 20, 10 each) — local
-  // addition, deliberately un-numbered: the PDF has no such subsection.
-  const conferencesAttended = Math.min(countScoredRows(s.cat3ConferencesAttended, 'cat3ConferencesAttended') * PER_ENTRY.conferencesAttended, 20);
-
   // 3.3 Resource Person (max 20, 10 each)
   const resourcePerson = Math.min(countScoredRows(s.cat3ResourcePerson, 'cat3ResourcePerson') * PER_ENTRY.resourcePerson, 20);
 
@@ -632,10 +626,10 @@ function scoreCategory3(s: FullSubmission) {
   const intlTravel = Math.min(countScoredRows(s.cat3IntlTravel, 'cat3IntlTravel') * PER_ENTRY.intlTravel, 5);
 
   const total = Math.min(
-    advQual + organisedPrograms + conferencesAttended + resourcePerson + editorial + training + intlTravel,
+    advQual + organisedPrograms + resourcePerson + editorial + training + intlTravel,
     100
   );
-  return { advQual, organisedPrograms, conferencesAttended, resourcePerson, editorial, training, intlTravel, total };
+  return { advQual, organisedPrograms, resourcePerson, editorial, training, intlTravel, total };
 }
 
 function scoreCategory4(s: FullSubmission) {

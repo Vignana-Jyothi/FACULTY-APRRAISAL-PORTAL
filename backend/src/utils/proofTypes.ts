@@ -40,7 +40,7 @@ export const TYPE_SOURCES: Record<ProofType, string[]> = {
   PATENT: ['cat2Patents'],
   PROJECT: ['cat2Projects', 'cat2Consultancy', 'cat2Guidance', 'cat2ResearchGroups'],
   PARTICIPATION: [
-    'cat1EContent', 'cat1ICT', 'cat3AdvQual', 'cat3Organised', 'cat3ConferencesAttended',
+    'cat1EContent', 'cat1ICT', 'cat3AdvQual', 'cat3Organised',
     'cat3ResourcePerson', 'cat3Editorial', 'cat3IntlTravel', 'cat3Training', 'cat5Awards',
   ],
 };
@@ -140,9 +140,9 @@ export const PROOF_GROUPS = [
   {
     group: 'PARTICIPATION',
     label: 'Faculty Participation',
-    detail: 'Conferences Attended · 3.3 Resource Person · 3.4 Editorial / Review Roles',
+    detail: '3.3 Resource Person · 3.4 Editorial / Review Roles',
     type: 'PARTICIPATION' as ProofType,
-    sections: ['Conferences Attended (Cat 3)', '3.3 Resource Person', '3.4 Editorial / Review Roles'],
+    sections: ['3.3 Resource Person', '3.4 Editorial / Review Roles'],
   },
 ] as const;
 

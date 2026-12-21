@@ -36,7 +36,6 @@ export const PROOF_SOURCES: Source[] = [
   // none. A relabel reaches rows already stored on the next sync
   // (syncProofVerifications rewrites the section), so only a REJECTED row
   // awaiting the deadline sweep can be caught out by it.
-  { key: 'cat3ConferencesAttended', section: 'Conferences Attended (Cat 3)', title: (r) => r.paperTitle || r.conferenceName, fields: [['proofFile', 'Proof']] },
   { key: 'cat3ResourcePerson', section: '3.3 Resource Person', title: (r) => r.programName || r.topic, fields: [['proofFile', 'Proof']] },
   { key: 'cat3Editorial', section: '3.4 Editorial / Review Roles', title: (r) => r.orgOrJournal, fields: [['proofFile', 'Proof']] },
   { key: 'cat3IntlTravel', section: '3.6 International Travel', title: (r) => r.purpose || r.placeOrUniv, fields: [['proofFile', 'Proof']] },
@@ -66,7 +65,6 @@ export const PROOF_INCLUDE = {
   cat2Startups: true,
   cat3AdvQual: true,
   cat3Organised: true,
-  cat3ConferencesAttended: true,
   cat3ResourcePerson: true,
   cat3Editorial: true,
   cat3IntlTravel: true,

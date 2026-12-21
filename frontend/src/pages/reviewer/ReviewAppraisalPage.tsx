@@ -527,8 +527,6 @@ export default function ReviewAppraisalPage({ mode = 'review' }: { mode?: 'revie
                 line: (x) => ({ text: `${quoted(x.groupName)} — ${joined(x.activity, x.outcome ? `outcome: ${x.outcome}` : '')}`, ...outcomeRowScore(x.groupName, x.outcome) }) },
               { title: '3.1 Status of Ph.D.', rows: submission.cat3AdvQual ? [submission.cat3AdvQual] : [], total: score?.cat3.advQual, max: 10,
                 line: (q) => ({ text: 'Highest applicable', ...advQualScore(q) }) },
-              { title: 'Conferences Attended (local, not in the PDF)', rows: submission.cat3ConferencesAttended ?? [], total: score?.cat3.conferencesAttended, max: 20,
-                line: (c) => ({ text: `${quoted(c.paperTitle)} — ${joined(c.conferenceName, c.period)}`, ...flat(PER_ENTRY.conferencesAttended)() }) },
               { title: '3.2 Programmes Organised', rows: submission.cat3Organised ?? [], total: score?.cat3.organisedPrograms, max: 20,
                 line: (e) => ({ text: `${quoted(e.title)} — ${joined(e.period, e.sponsor, e.status, scopeLabel(e.scope))}`, ...flat(PER_ENTRY.organisedPrograms)() }) },
               { title: '3.3 Resource Person', rows: submission.cat3ResourcePerson ?? [], total: score?.cat3.resourcePerson, max: 20,

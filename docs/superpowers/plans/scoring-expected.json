@@ -23,12 +23,11 @@
   "cat3": {
     "advQual": 10,
     "organisedPrograms": 20,
-    "conferencesAttended": 20,
     "resourcePerson": 10,
     "editorial": 20,
     "training": 12,
     "intlTravel": 5,
-    "total": 97
+    "total": 77
   },
   "cat4": {
     "adminResp": 20,
@@ -42,5 +41,5 @@
     "internships": 5,
     "total": 50
   },
-  "selfTotal": 346.75
+  "selfTotal": 326.75
 }

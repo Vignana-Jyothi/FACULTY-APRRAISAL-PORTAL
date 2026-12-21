@@ -414,12 +414,6 @@ export function renderAppraisalHtml(sub: any, score: any, review: any | null): s
       e.title, e.period, e.sponsor || '—', e.status, scopeLabel(e.scope), PER_ENTRY.organisedPrograms, proofCell(e.proofFile),
     ])
   )}
-  ${listTable('Conferences / Seminars / Workshops Attended (local addition, not in the PDF)',
-    ['Paper Title', 'Authors', 'Conference', 'Period', 'Score', 'Proof'],
-    (sub.cat3ConferencesAttended ?? []).map((c: any) => [
-      c.paperTitle, c.authors, c.conferenceName, c.period, PER_ENTRY.conferencesAttended, proofCell(c.proofFile),
-    ])
-  )}
   ${listTable('3.3 Resource Person in Conferences / FDPs / Workshops / Guest Lectures etc.',
     ['Type of the Program', 'Name of the Program', 'Lecture Topic', 'Duration', 'Venue', 'Organized By', 'Score', 'Proof'],
     (sub.cat3ResourcePerson ?? []).map((r: any) => [

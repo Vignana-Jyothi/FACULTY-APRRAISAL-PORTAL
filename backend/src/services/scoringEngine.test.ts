@@ -288,12 +288,6 @@ describe('Category 3 — Faculty Development', () => {
     expect(s.cat3.editorial).toBe(20); // 3*10=30, cap 20
   });
 
-  it('3.3 conferences attended: 10 each, capped 20', () => {
-    const s = computeScore(emptySubmission({ cat3ConferencesAttended: [{ paperTitle: 'A' }, { paperTitle: 'B' }, { paperTitle: 'C' }] }));
-    expect(s.cat3.conferencesAttended).toBe(20); // 3*10=30, cap 20
-    expect(s.cat3.total).toBe(20);
-  });
-
   it('empty flat rows score nothing — adding a row without data earns no marks', () => {
     const s = computeScore(emptySubmission({
       cat3Organised: [{}, {}], cat3ConferencesAttended: [{}], cat3ResourcePerson: [{}],
@@ -498,8 +492,8 @@ describe('sample appraisal — form alignment', () => {
   // Was 85 until the 2026-08-28 PDF review: this faculty logged three 1-day
   // programmes, which collected 5 marks each even though the form grants 5 only
   // from a minimum of 5 days. Only the 30-day programme scores now.
-  it('Category 3 = 76', () => { expect(s.cat3.total).toBe(76); });
+  it('Category 3 = 56', () => { expect(s.cat3.total).toBe(56); });
   it('Category 4 = 50', () => { expect(s.cat4.total).toBe(50); });
   it('Category 5 = 40', () => { expect(s.cat5.total).toBe(40); });
-  it('self total = 396', () => { expect(s.selfTotal).toBe(396); });
+  it('self total = 376', () => { expect(s.selfTotal).toBe(376); });
 });
