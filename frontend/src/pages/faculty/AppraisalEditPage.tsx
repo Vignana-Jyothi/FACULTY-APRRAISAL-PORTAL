@@ -922,7 +922,7 @@ export default function AppraisalEditPage() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div>
       {frozen && (
         <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span className="font-semibold">Locked for HoD review.</span> {frozen}

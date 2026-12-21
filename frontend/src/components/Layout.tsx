@@ -325,7 +325,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {/* Main content — grows with the page; the whole window scrolls (no
             inner scroll trap), so the footer below always clears the content. */}
         <main className="flex-1 min-w-0">
-          <div className="p-4 sm:p-6 max-w-7xl mx-auto">{children}</div>
+          <div className="p-4 sm:p-6">{children}</div>
         </main>
       </div>
 
