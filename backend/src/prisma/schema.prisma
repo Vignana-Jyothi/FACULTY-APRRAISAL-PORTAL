@@ -1107,6 +1107,7 @@ model Cat3OrganisedProgram {
   id           String  @id @default(uuid())
   submissionId String
   title        String
+  programType  String?
   period       String
   sponsor      String?
   status       String

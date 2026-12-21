@@ -43,7 +43,8 @@ const AUTHOR_ROLES = [{ v: 'CORRESPONDING', l: 'Corresponding' }, { v: 'SUPERVIS
 const INDEX_OPTIONS = ['WOS', 'SCOPUS', 'ESCI', 'ICI', 'NONE'];
 const IMPACT_FACTOR_SOURCES = ['Clarivate Analytics (JCR)', 'Scopus / SCImago (SJR / CiteScore)', 'Google Scholar'];
 const RESOURCE_PROGRAM_TYPES = ['FDP', 'Conference', 'Workshop', 'Guest Lecture', 'Webinar'];
-const TRAINING_TYPES = ['FDP', 'STTP', 'Workshop', 'Certification / Online Course', 'Orientation / Refresher'];
+const TRAINING_TYPES = ['FDP', 'STTP', 'ATAL FDP', 'Training Programme', 'NPTEL Course', 'Workshop', 'Certification / Online Course', 'Orientation / Refresher'];
+const ORGANISED_PROGRAM_TYPES = ['Seminar', 'Conference', 'Workshop', 'Training Programme', 'FDP', 'Symposium'];
 const EDITORIAL_NATURES =['Editorial Board', 'Review Committee', 'Org Committee', 'Reviewer'];
 // 1.1 Year/Sem — the four B.Tech years, two semesters each.
 const YEAR_SEM_OPTIONS = ['I-I', 'I-II', 'II-I', 'II-II', 'III-I', 'III-II', 'IV-I', 'IV-II'];
@@ -139,7 +140,7 @@ const ROW_SUMMARY_FIELDS: Record<string, string[]> = {
   cat2Linkages: ['instituteName'],
   cat2IndustryLinkages: ['industryName'],
   cat2Startups: ['groupName', 'activity'],
-  cat3Organised: ['title', 'scope', 'period'],
+  cat3Organised: ['title', 'programType', 'scope', 'period'],
   cat3ConferencesAttended: ['paperTitle', 'conferenceName'],
   cat3ResourcePerson: ['programName', 'topic'],
   cat3Editorial: ['orgOrJournal', 'natureOfContrib'],
@@ -1940,6 +1941,7 @@ export default function AppraisalEditPage() {
                 <CollapsibleRow key={field.id} {...rowProps('cat3Organised', i, organised)}>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className={labelCls}>Title</label><input {...register(`cat3Organised.${i}.title`)} className={inputCls} /></div>
+                  <div><label className={labelCls}>Type of Programme</label>{selectOther(`cat3Organised.${i}.programType`, ORGANISED_PROGRAM_TYPES, 'Select type…', 'Specify type')}</div>
                   {periodDates(`cat3Organised.${i}`, 'period')}
                   <div><label className={labelCls}>Sponsor</label><input {...register(`cat3Organised.${i}.sponsor`)} className={inputCls} /></div>
                   <div><label className={labelCls}>Scope</label>
@@ -1956,7 +1958,7 @@ export default function AppraisalEditPage() {
                 </div>
                 </CollapsibleRow>
               ))}
-              {addRowBtn('Add Program', () => appendOpen(organised, 'cat3Organised', { title: '', period: '', sponsor: '', scope: 'NATIONAL', status: 'Completed', proofFile: '' }))}
+              {addRowBtn('Add Program', () => appendOpen(organised, 'cat3Organised', { title: '', programType: '', period: '', sponsor: '', scope: 'NATIONAL', status: 'Completed', proofFile: '' }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">
