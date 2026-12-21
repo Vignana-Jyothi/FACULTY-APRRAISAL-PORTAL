@@ -43,7 +43,8 @@ const AUTHOR_ROLES = [{ v: 'CORRESPONDING', l: 'Corresponding' }, { v: 'SUPERVIS
 const INDEX_OPTIONS = ['WOS', 'SCOPUS', 'ESCI', 'ICI', 'NONE'];
 const IMPACT_FACTOR_SOURCES = ['Clarivate Analytics (JCR)', 'Scopus / SCImago (SJR / CiteScore)', 'Google Scholar'];
 const RESOURCE_PROGRAM_TYPES = ['FDP', 'Conference', 'Workshop', 'Guest Lecture', 'Webinar'];
-const EDITORIAL_NATURES = ['Editorial Board', 'Review Committee', 'Org Committee', 'Reviewer'];
+const TRAINING_TYPES = ['FDP', 'STTP', 'Workshop', 'Certification / Online Course', 'Orientation / Refresher'];
+const EDITORIAL_NATURES =['Editorial Board', 'Review Committee', 'Org Committee', 'Reviewer'];
 // 1.1 Year/Sem — the four B.Tech years, two semesters each.
 const YEAR_SEM_OPTIONS = ['I-I', 'I-II', 'II-I', 'II-II', 'III-I', 'III-II', 'IV-I', 'IV-II'];
 const ICT_PLATFORMS = ['Google Classroom', 'Moodle', 'MS Teams'];
@@ -133,7 +134,7 @@ const ROW_SUMMARY_FIELDS: Record<string, string[]> = {
   cat2Patents: ['title', 'status'],
   cat2Projects: ['title', 'fundingAgency', 'status'],
   cat2Consultancy: ['name', 'agency', 'amountLakhs'],
-  cat2Guidance: ['studentName', 'thesisTitle'],
+  cat2Guidance: ['studentName', 'thesisTitle', 'isGuide'],
   cat2ResearchGroups: ['groupName'],
   cat2Linkages: ['instituteName'],
   cat2IndustryLinkages: ['industryName'],
@@ -142,7 +143,7 @@ const ROW_SUMMARY_FIELDS: Record<string, string[]> = {
   cat3ConferencesAttended: ['paperTitle', 'conferenceName'],
   cat3ResourcePerson: ['programName', 'topic'],
   cat3Editorial: ['orgOrJournal', 'natureOfContrib'],
-  cat3Training: ['name', 'durationDays'],
+  cat3Training: ['name', 'trainingType', 'durationDays'],
   cat3IntlTravel: ['purpose', 'placeOrUniv'],
   cat4AdminResp: ['responsibility', 'level'],
   cat4StudentAct: ['activityName'],
@@ -153,21 +154,26 @@ const ROW_SUMMARY_FIELDS: Record<string, string[]> = {
 };
 // '' when every summary field is empty.
 function rowSummary(arrayName: string, row: any): string {
-  return (ROW_SUMMARY_FIELDS[arrayName] ?? [])
-    .map((f) => (row?.[f] == null ? '' : String(row[f]).trim()))
+  const fields = ROW_SUMMARY_FIELDS[arrayName] ?? [];
+  const parts = fields
+    .filter((f) => f !== 'isGuide')
+    .map((f) => (row?.[f] == null ? '' : String(row[f]).trim()));
+  if (!parts.some(Boolean)) return '';
+  return fields
+    .map((f) => (f === 'isGuide' ? (row?.isGuide ? 'Supervisor' : 'Co-Supervisor') : (row?.[f] == null ? '' : String(row[f]).trim())))
     .filter(Boolean)
     .join(' · ');
 }
 
 // Collapsed: one-line summary + Edit. Open: the row's fields + Done/Remove.
-// `forced` rows (new, blank, flagged, or read-only) cannot be collapsed.
-function CollapsibleRow({ summary, open, forced, onToggle, onRemove, children }: {
-  summary: string; open: boolean; forced: boolean; onToggle: () => void; onRemove: () => void; children: React.ReactNode;
+// `forced` rows (read-only/frozen views only) cannot be collapsed. Newly-added rows open via open-state; flagged rows show "• incomplete" but stay collapsed.
+function CollapsibleRow({ summary, flagged, open, forced, onToggle, onRemove, children }: {
+  summary: string; flagged?: boolean; open: boolean; forced: boolean; onToggle: () => void; onRemove: () => void; children: React.ReactNode;
 }) {
   if (!open) {
     return (
       <div className="border border-surface-border rounded p-3 mb-2 flex items-center justify-between gap-3">
-        <div className="text-sm text-ink-secondary truncate min-w-0">{summary || <span className="text-ink-muted">New row — click Edit to fill</span>}</div>
+        <div className="text-sm text-ink-secondary truncate min-w-0">{summary || <span className="text-ink-muted">New row — click Edit to fill</span>}{flagged && <span className="text-amber-600 text-xs ml-2">• incomplete</span>}</div>
         <button type="button" onClick={onToggle} className="text-primary-600 hover:text-primary-700 text-xs shrink-0">Edit</button>
       </div>
     );
@@ -878,9 +884,10 @@ export default function AppraisalEditPage() {
   const rowProps = (name: string, i: number, fa: { remove: (i: number) => void }, flagged = false) => {
     const key = `${name}.${i}`;
     const summary = rowSummary(name, (watchedValues as any)?.[name]?.[i]);
-    const forced = readOnly || flagged || !summary;
+    const forced = readOnly;
     return {
       summary,
+      flagged,
       forced,
       open: forced || openRows.has(key),
       onToggle: () => toggleRow(key),
@@ -2016,6 +2023,9 @@ export default function AppraisalEditPage() {
                 <CollapsibleRow key={field.id} {...rowProps('cat3Training', i, training)}>
                 <div className="grid grid-cols-3 gap-3">
                   <div><label className={labelCls}>Name</label><input {...register(`cat3Training.${i}.name`)} className={inputCls} /></div>
+                  <div><label className={labelCls}>Type of Training</label>
+                    {selectOther(`cat3Training.${i}.trainingType`, TRAINING_TYPES, 'Select…', 'Specify type')}
+                  </div>
                   {periodDates(`cat3Training.${i}`, 'period', 'durationDays')}
                   <div><label className={labelCls}>Duration (Days, auto)</label><input type="number" readOnly {...register(`cat3Training.${i}.durationDays`, { valueAsNumber: true })} className={`${inputCls} bg-surface-muted`} /></div>
                   {proofField(`cat3Training.${i}.proofFile`, 'Certificate')}
@@ -2023,7 +2033,7 @@ export default function AppraisalEditPage() {
                 </div>
                 </CollapsibleRow>
               ))}
-              {addRowBtn('Add Training', () => appendOpen(training, 'cat3Training', { name: '', period: '', durationDays: 0 }))}
+              {addRowBtn('Add Training', () => appendOpen(training, 'cat3Training', { name: '', trainingType: '', period: '', durationDays: 0 }))}
             </details>
 
             <details className="group border border-surface-border rounded-lg px-4 py-3 open:pb-4">

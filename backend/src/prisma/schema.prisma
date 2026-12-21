@@ -1162,6 +1162,7 @@ model Cat3Training {
   period       String
   durationDays Int
   proofFile    String?
+  trainingType String?
 
   submission AppraisalSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 }
